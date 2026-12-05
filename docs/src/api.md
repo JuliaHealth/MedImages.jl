@@ -55,7 +55,7 @@ end
 | `direction` | `NTuple{9,Float64}` | Direction cosine matrix flattened row-major. Defines the orientation of the image axes in physical space. |
 | `image_type` | `Image_type` | Modality: `CT_type`, `PET_type`, or `MRI_type`. |
 | `image_subtype` | `Image_subtype` | Specific protocol: `CT_subtype`, `T1_subtype`, `T2_subtype`, `FLAIR_subtype`, `ADC_subtype`, `DWI_subtype`, `FDG_subtype`, `PSMA_subtype`. |
-| `current_device` | `current_device_enum` | Compute device: `CPU_current_device`, `CUDA_current_device`, `AMD_current_device`, `ONEAPI_current_device`. |
+| `current_device` | `current_device_enum` | Compute device: `CPU_current_device`, `CUDA_current_device`, `AMD_current_device`, `ONEAPI_current_device`, `METAL_current_device`. |
 
 ---
 
@@ -533,6 +533,7 @@ end
     CUDA_current_device      # NVIDIA CUDA GPU
     AMD_current_device       # AMD GPU (ROCm)
     ONEAPI_current_device    # Intel oneAPI
+    METAL_current_device     # Apple Metal GPU
 end
 ```
 

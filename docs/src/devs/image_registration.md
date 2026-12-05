@@ -169,9 +169,10 @@ function resample_kernel_launch(image_data, old_spacing, new_spacing,
 
 **Supported Backends:**
 - CPU (default)
-- CUDA (NVIDIA GPUs)
-- AMD (ROCm)
-- oneAPI (Intel)
+- CUDA (NVIDIA GPUs), through the `MedImagesCUDAExt` extension
+- Metal (Apple Silicon), through the `MedImagesMetalExt` extension
+
+See [GPU Backends](../manual/gpu_backends.md) for what is tested on each.
 
 ### Kernel Implementation
 

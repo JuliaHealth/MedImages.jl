@@ -21,7 +21,7 @@ export ensure_tuple
 export create_nii_from_medimage
 export resample_kernel_launch
 export is_cuda_array, is_gpu_array, extract_corners
-export to_backend, device_enum
+export to_backend, device_enum, backend_scalar, reverse_dims
 export create_batched_medimage, unbatch_medimage
 export interpolate_fused_affine
 export generate_affine_coords
@@ -68,6 +68,29 @@ unless the backend cannot represent it: Metal has no `Float64`, so
 `MedImagesMetalExt` maps `Float64` to `Float32`.
 """
 backend_eltype(::KernelAbstractions.Backend, ::Type{T}) where {T} = T
+
+"""
+    reverse_dims(arr, dims)
+
+`reverse(arr; dims)` that stays on the device. CUDA.jl implements `reverse` for
+its arrays. Metal.jl with GPUArrays 11 does not, and Base's fallback reads one
+element at a time, so the Metal extension adds a method that indexes with
+reversed ranges.
+"""
+reverse_dims(arr::AbstractArray, dims) = reverse_dims(get_backend(arr), arr, dims)
+reverse_dims(::KernelAbstractions.Backend, arr::AbstractArray, dims) = reverse(arr; dims=dims)
+
+"""
+    backend_scalar(arr, x)
+
+Convert the scalar `x` to the type that the backend of `arr` stores it as, so
+that broadcasting `x` against `arr` does not promote to a type the backend
+lacks. `x` is returned unchanged for CPU and CUDA arrays; a `Float64` becomes a
+`Float32` next to a Metal array.
+"""
+backend_scalar(arr, x::Number) = convert(backend_scalar_type(arr, typeof(x)), x)
+backend_scalar_type(arr, ::Type{T}) where {T} = backend_eltype(get_backend(arr), T)
+ChainRulesCore.@non_differentiable backend_scalar_type(::Any, ::Any)
 
 """
     to_backend(backend, im::MedImage)
@@ -1004,7 +1027,7 @@ function ensure_tuple(arr)
     end
 end
 
-@kernel function trilinear_resample_kernel(output, @Const(image_data), @Const(old_spacing), @Const(new_spacing), @Const(new_dims))
+@kernel function trilinear_resample_kernel(output, @Const(image_data), @Const(old_spacing), @Const(new_spacing), @Const(new_dims), extrapolate_value)
     i = @index(Global, Linear)
 
     # Map linear index to x,y,z (1-based)
@@ -1022,7 +1045,7 @@ end
     # Bounds checking
     sx, sy, sz = size(image_data)
     if real_x < 1.0f0 || real_y < 1.0f0 || real_z < 1.0f0 || real_x > Float32(sx) || real_y > Float32(sy) || real_z > Float32(sz)
-        output[i] = 0 # Extrapolation value 0
+        output[i] = extrapolate_value
     else
         x0 = floor(Int, real_x)
         y0 = floor(Int, real_y)
@@ -1052,7 +1075,7 @@ end
     end
 end
 
-@kernel function nearest_resample_kernel(output, @Const(image_data), @Const(old_spacing), @Const(new_spacing), @Const(new_dims))
+@kernel function nearest_resample_kernel(output, @Const(image_data), @Const(old_spacing), @Const(new_spacing), @Const(new_dims), extrapolate_value)
     i = @index(Global, Linear)
 
     iz = div(i - 1, new_dims[1] * new_dims[2]) + 1
@@ -1072,7 +1095,7 @@ end
     nz = Int(round(real_z))
 
     if nx < 1 || ny < 1 || nz < 1 || nx > src_size[1] || ny > src_size[2] || nz > src_size[3]
-        output[i] = 0
+        output[i] = extrapolate_value
     else
         output[i] = image_data[nx, ny, nz]
     end
@@ -1399,6 +1422,10 @@ function nearest_resample_cpu_loop!(output, image_data, old_spacing, new_spacing
     return nothing
 end
 
+# Out-of-bounds value for the GPU resample kernels, in the element type of the output.
+gpu_extrapolate_value(::Type{T}, v) where {T<:Integer} = round(T, v)
+gpu_extrapolate_value(::Type{T}, v) where {T} = convert(T, v)
+
 function resample_kernel_launch(image_data, old_spacing, new_spacing, new_dims, interpolator_enum)
     # Output array
     output = similar(image_data, new_dims)
@@ -1419,13 +1446,18 @@ function resample_kernel_launch(image_data, old_spacing, new_spacing, new_dims, 
         end
     else
         # Use KA kernels on GPU
-        # Note: GPU kernels use their own extrapolate_value parameter (handled separately)
         if interpolator_enum == Nearest_neighbour_en
             kernel = nearest_resample_kernel(backend, 256)
         else
             kernel = trilinear_resample_kernel(backend, 256)
         end
-        kernel(output, image_data, old_spacing, new_spacing, new_dims, ndrange=prod(new_dims))
+        # Spacing is Float64 metadata. The kernels compute in Float32, and Metal
+        # rejects a kernel that receives any Float64 argument, so narrow it here.
+        old_spacing_f32 = (Float32(old_spacing[1]), Float32(old_spacing[2]), Float32(old_spacing[3]))
+        new_spacing_f32 = (Float32(new_spacing[1]), Float32(new_spacing[2]), Float32(new_spacing[3]))
+        # Same out-of-bounds value as the CPU loops above
+        extrap_out = gpu_extrapolate_value(eltype(output), extrap_val)
+        kernel(output, image_data, old_spacing_f32, new_spacing_f32, new_dims, extrap_out, ndrange=prod(new_dims))
         synchronize(backend)
     end
 
@@ -1961,10 +1993,10 @@ Extracts a deterministic subset of coordinates for non-zero voxels in a mask.
 Pads with (-1.0, -1.0, -1.0) if fewer than max_points are found.
 """
 function extract_points_from_mask(mask::AbstractArray{T, 3}, max_points::Int) where {T}
-    # findall always returns indices on CPU for GPU arrays (scalar indexing warning)
-    # but for small masks it's okay. For large ones we should use GPU kernels
-    # to find non-zero indices.
-    indices = findall(mask .> 0)
+    # The points are returned on the CPU, and reading GPU indices one at a time
+    # is scalar indexing, so bring a GPU mask over in one copy first.
+    mask_cpu = is_gpu_array(mask) ? Array(mask) : mask
+    indices = findall(mask_cpu .> 0)
     n_points = length(indices)
     
     points_tensor = fill(-1.0f0, (3, max_points))

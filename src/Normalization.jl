@@ -1,6 +1,7 @@
 module Normalization
 
 using ..MedImage_data_struct: MedImage, BatchedMedImage
+using ..Utils: backend_scalar
 using Accessors
 using Statistics
 using ChainRulesCore
@@ -26,7 +27,7 @@ function z_score_normalize(mi::MedImage; mask=nothing, eps=1e-8)
     end
     
     # Non-mutating broadcast for AD compatibility
-    new_voxel_data = (data .- m) ./ (s + eps)
+    new_voxel_data = (data .- m) ./ backend_scalar(data, s + eps)
     
     new_mi = copy_with_new_data(mi, new_voxel_data)
     return new_mi
@@ -47,7 +48,7 @@ function z_score_normalize(bmi::BatchedMedImage; mask=nothing, eps=1e-8)
             m = mean(vol[mask[:, :, :, i]])
             s = std(vol[mask[:, :, :, i]])
         end
-        (vol .- m) ./ (s + eps)
+        (vol .- m) ./ backend_scalar(vol, s + eps)
     end
     
     # Concatenate back to 4D
@@ -68,7 +69,7 @@ function min_max_normalize(mi::MedImage; range=(0.0, 1.0), eps=1e-8)
     min_d = minimum(data)
     max_d = maximum(data)
     
-    new_voxel_data = (data .- min_d) ./ (max_d - min_d + eps) .* (range[2] - range[1]) .+ range[1]
+    new_voxel_data = (data .- min_d) ./ backend_scalar(data, max_d - min_d + eps) .* backend_scalar(data, range[2] - range[1]) .+ backend_scalar(data, range[1])
     
     return copy_with_new_data(mi, new_voxel_data)
 end
@@ -81,7 +82,7 @@ function min_max_normalize(bmi::BatchedMedImage; range=(0.0, 1.0), eps=1e-8)
         vol = data[:, :, :, i]
         min_d = minimum(vol)
         max_d = maximum(vol)
-        (vol .- min_d) ./ (max_d - min_d + eps) .* (range[2] - range[1]) .+ range[1]
+        (vol .- min_d) ./ backend_scalar(vol, max_d - min_d + eps) .* backend_scalar(vol, range[2] - range[1]) .+ backend_scalar(vol, range[1])
     end
     
     new_voxel_data = cat(new_volumes..., dims=4)
@@ -97,7 +98,7 @@ function apply_dicom_rescale(mi::MedImage; slope=nothing, intercept=nothing)
     s = isnothing(slope) ? get(mi.metadata, "RescaleSlope", 1.0) : slope
     i = isnothing(intercept) ? get(mi.metadata, "RescaleIntercept", 0.0) : intercept
     
-    new_voxel_data = mi.voxel_data .* s .+ i
+    new_voxel_data = mi.voxel_data .* backend_scalar(mi.voxel_data, s) .+ backend_scalar(mi.voxel_data, i)
     return copy_with_new_data(mi, new_voxel_data)
 end
 
