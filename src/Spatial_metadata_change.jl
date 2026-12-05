@@ -3,10 +3,10 @@ module Spatial_metadata_change
 using ..MedImage_data_struct
 using ..MedImage_data_struct: Nearest_neighbour_en, Linear_en, B_spline_en, Interpolator_enum
 using ..Load_and_save
-using ..Utils: resample_kernel_launch, interpolate_fused_affine, is_cuda_array, cast_to_array_b_type
+using ..Utils: resample_kernel_launch, interpolate_fused_affine, to_backend, cast_to_array_b_type
 using ..Orientation_dicts
 using ..Orientation_dicts: Orientation_code, orientation_dict_enum_to_number
-using CUDA
+using KernelAbstractions: get_backend
 using ChainRulesCore
 using Statistics
 
@@ -71,7 +71,7 @@ function resample_to_spacing(im::BatchedMedImage, new_spacing::Union{Tuple{Float
         M_batch[4, 4, b] = 1.0f0
     end
     
-    device_M = is_cuda_array(im.voxel_data) ? CuArray(M_batch) : M_batch
+    device_M = to_backend(get_backend(im.voxel_data), M_batch)
     
     # Call the high-performance fused kernel
     resampled_flat = interpolate_fused_affine(im.voxel_data, device_M, first_new_size, interpolator_enum, false, 0.0, nothing)

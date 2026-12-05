@@ -1,7 +1,6 @@
 module Resample_to_target
 using Interpolations
 using Statistics
-using CUDA
 using KernelAbstractions
 using ChainRulesCore
 using LinearAlgebra
@@ -82,7 +81,7 @@ function resample_to_image(im_fixed::MedImage, im_moving::MedImage, interpolator
     new_size = size(im_fixed.voxel_data)
     
     backend = try KernelAbstractions.get_backend(im_fixed.voxel_data) catch; KernelAbstractions.CPU() end
-    device_M = backend isa KernelAbstractions.GPU ? CuArray(M) : M
+    device_M = Utils.to_backend(backend, M)
     
     resampled_flat = Utils.interpolate_fused_affine(im_moving.voxel_data, device_M, new_size, interpolator_enum, false, Float32(value_to_extrapolate), (0.0, 0.0, 0.0))
 
@@ -136,7 +135,7 @@ function resample_to_image(im_fixed::BatchedMedImage, im_moving::BatchedMedImage
     end
     
     backend = try KernelAbstractions.get_backend(im_fixed.voxel_data) catch; KernelAbstractions.CPU() end
-    device_M = backend isa KernelAbstractions.GPU ? CuArray(M_batch) : M_batch
+    device_M = Utils.to_backend(backend, M_batch)
     val_ext = (value_to_extrapolate == Nothing) ? 0.0f0 : Float32(value_to_extrapolate)
     resampled_flat = Utils.interpolate_fused_affine(im_moving.voxel_data, device_M, new_size, interpolator_enum, false, val_ext, (0.0, 0.0, 0.0))
 

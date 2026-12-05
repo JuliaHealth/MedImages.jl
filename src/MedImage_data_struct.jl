@@ -30,12 +30,16 @@ Specifies the current device used for processing. Possible values are:
 - `CUDA_current_device`: NVIDIA CUDA-enabled GPU
 - `AMD_current_device`: AMD GPU
 - `ONEAPI_current_device`: Intel oneAPI-enabled device
+- `METAL_current_device`: Apple Metal GPU (Apple Silicon)
+
+New members are appended, because HDF5 files store the integer value.
 """
 @enum current_device_enum begin
     CPU_current_device
     CUDA_current_device
     AMD_current_device
     ONEAPI_current_device
+    METAL_current_device
 end
 
 """
