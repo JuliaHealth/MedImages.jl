@@ -3,7 +3,7 @@ module Spatial_metadata_change
 using ..MedImage_data_struct
 using ..MedImage_data_struct: Nearest_neighbour_en, Linear_en, B_spline_en, Interpolator_enum
 using ..Load_and_save
-using ..Utils: resample_kernel_launch, interpolate_fused_affine, to_backend, cast_to_array_b_type
+using ..Utils: resample_kernel_launch, interpolate_fused_affine, to_backend, cast_to_array_b_type, reverse_dims
 using ..Orientation_dicts
 using ..Orientation_dicts: Orientation_code, orientation_dict_enum_to_number
 using KernelAbstractions: get_backend
@@ -165,9 +165,9 @@ function ChainRulesCore.rrule(::typeof(change_orientation), im::MedImage, new_or
         perm = reorient_op[1]; reverse_axes = reorient_op[2]
         d_voxel_back = d_voxel
         if length(reverse_axes) == 1
-            d_voxel_back = reverse(d_voxel_back; dims=reverse_axes[1])
+            d_voxel_back = reverse_dims(d_voxel_back, reverse_axes[1])
         elseif length(reverse_axes) > 1
-            d_voxel_back = reverse(d_voxel_back; dims=Tuple(reverse_axes))
+            d_voxel_back = reverse_dims(d_voxel_back, Tuple(reverse_axes))
         end
         if length(perm) > 0
             d_voxel_back = permutedims(d_voxel_back, invperm((perm[1], perm[2], perm[3])))
@@ -189,8 +189,8 @@ function change_orientation_main(im::MedImage, new_orientation::Orientation_code
 
     im_voxel_data = im.voxel_data
     if length(perm) > 0; im_voxel_data = permutedims(im_voxel_data, (perm[1], perm[2], perm[3])); end
-    if length(reverse_axes) == 1; im_voxel_data = reverse(im_voxel_data; dims=reverse_axes[1])
-    elseif length(reverse_axes) > 1; im_voxel_data = reverse(im_voxel_data; dims=Tuple(reverse_axes)); end
+    if length(reverse_axes) == 1; im_voxel_data = reverse_dims(im_voxel_data, reverse_axes[1])
+    elseif length(reverse_axes) > 1; im_voxel_data = reverse_dims(im_voxel_data, Tuple(reverse_axes)); end
 
     st = spacing_transforms; sp = im.spacing
     new_spacing = (sp[st[1]], sp[st[2]], sp[st[3]])

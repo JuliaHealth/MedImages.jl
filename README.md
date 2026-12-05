@@ -139,11 +139,22 @@ Orientation codes follow the three-letter anatomical convention. `ORIENTATION_RA
 
 Backend selection is automatic via KernelAbstractions.jl. The same functions work on CPU and GPU.
 
+CUDA.jl and Metal.jl are weak dependencies. `using MedImages` loads neither; add and load the one for your GPU.
+
 ```julia
-using CUDA
-gpu_ct = update_voxel_data(ct, CuArray(Float32.(ct.voxel_data)))
+using MedImages, KernelAbstractions
+using Metal                                  # Apple Silicon; on NVIDIA: using CUDA
+gpu_ct = to_backend(MetalBackend(), ct)      # on NVIDIA: CUDABackend()
 rotated = rotate_mi(gpu_ct, 3, 45.0, Linear_en)
 ```
+
+| Backend | Package | Status |
+|---|---|---|
+| CPU | none | Tested in CI |
+| Apple Metal | Metal.jl | Parity tests pass on Apple Silicon; `Float64` voxels become `Float32` |
+| NVIDIA CUDA | CUDA.jl | Parity tests run on machines with an NVIDIA driver |
+
+See the [GPU Backends](docs/src/manual/gpu_backends.md) page for the per-function table and the Metal limits.
 
 
 ---

@@ -346,10 +346,11 @@ end
     CUDA_current_device      # NVIDIA CUDA GPU
     AMD_current_device       # AMD GPU (ROCm)
     ONEAPI_current_device    # Intel oneAPI device
+    METAL_current_device     # Apple Metal GPU
 end
 ```
 
-**Note:** GPU support requires appropriate packages (CUDA.jl, AMDGPU.jl, oneAPI.jl) to be installed and configured.
+**Note:** CUDA.jl and Metal.jl are weak dependencies with package extensions. See [GPU Backends](../manual/gpu_backends.md) for what is tested on each backend. `AMD_current_device` and `ONEAPI_current_device` have no extension.
 
 ---
 

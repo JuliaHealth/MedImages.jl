@@ -18,7 +18,8 @@ makedocs(;
             "Getting Started" => "manual/get_started.md",
             "Tutorials" => "manual/tutorials.md",
             "Code Examples" => "manual/code_example.md",
-            "Coordinate Systems" => "manual/coordinate_systems.md"
+            "Coordinate Systems" => "manual/coordinate_systems.md",
+            "GPU Backends" => "manual/gpu_backends.md"
         ],
         "Reference" => [
             "API Reference" => "api.md",

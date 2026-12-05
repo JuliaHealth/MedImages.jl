@@ -30,6 +30,12 @@ jobs:
           - '1.11'
         os:
           - ubuntu-latest
+        include:
+          # Apple Silicon. test/backend_tests/gpu_backends.jl adds Metal.jl here
+          # and runs the CPU-versus-Metal parity tests when Metal.functional()
+          # is true on the runner; otherwise it logs a skip.
+          - julia-version: '1.11'
+            os: macos-latest
 
     steps:
       - name: Checkout repository
@@ -69,7 +75,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: test-outputs-julia-${{ matrix.julia-version }}
+          name: test-outputs-julia-${{ matrix.julia-version }}-${{ matrix.os }}
           path: test/**/outputs/
           retention-days: 7
           if-no-files-found: ignore

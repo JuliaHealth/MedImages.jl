@@ -2,6 +2,12 @@
 # Main test entry point for MedImages.jl comprehensive test suite
 
 using Test
+
+# GPU backends that can run here (Metal on Apple Silicon, CUDA with an NVIDIA
+# driver). This comes before `using MedImages`: it may add Metal.jl or CUDA.jl
+# to the test environment, which has to happen before MedImages is loaded.
+include("backend_tests/gpu_backends.jl")
+
 using LinearAlgebra
 using Dates
 using MedImages
@@ -117,6 +123,10 @@ mkpath(DEBUG_DIR)
     @testset "Kernel Validity Tests" begin
         include("kernel_validity_tests/test_kernel_validity.jl")
     end
+
+    # CPU versus GPU parity for every spatial transform. Skipped when
+    # GPU_BACKENDS is empty.
+    include("backend_tests/test_backend_parity.jl")
 
     # Load and Save Tests - require test data
     if isfile(TEST_NIFTI_FILE)
