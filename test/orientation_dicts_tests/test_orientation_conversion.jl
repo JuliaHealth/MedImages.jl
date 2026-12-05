@@ -91,3 +91,21 @@ end
         end
     end
 end
+
+@testset "change_orientation accepts -0.0 in the direction" begin
+    # NIfTI readers return -0.0 in direction cosines; it must find the same
+    # orientation as 0.0
+    plain = (1.0, 0.0, 0.0, 0.0, -1.0, 0.0, 0.0, 0.0, -1.0)
+    signed = (1.0, 0.0, 0.0, 0.0, -1.0, -0.0, 0.0, 0.0, -1.0)
+    make(direction) = MedImage(voxel_data=reshape(Float32.(1:24), 2, 3, 4), origin=(0.0, 0.0, 0.0),
+        spacing=(1.0, 2.0, 3.0), direction=direction, image_type=MedImages.CT_type,
+        image_subtype=MedImages.CT_subtype, patient_id="negative-zero")
+    for target in instances(MedImages.Orientation_code)
+        a = change_orientation(make(plain), target)
+        b = change_orientation(make(signed), target)
+        @test b.voxel_data == a.voxel_data
+        @test b.origin == a.origin
+        @test b.spacing == a.spacing
+        @test b.direction == a.direction
+    end
+end
