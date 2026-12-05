@@ -8,9 +8,8 @@ using Statistics
 using ..MedImage_data_struct
 using ..MedImage_data_struct: Nearest_neighbour_en, Linear_en, B_spline_en
 using ..Load_and_save: update_voxel_data, update_voxel_and_spatial_data
-using ..Utils: interpolate_my, generate_affine_coords, is_cuda_array, interpolate_fused_affine, extract_corners, create_batched_medimage, unbatch_medimage
+using ..Utils: interpolate_my, generate_affine_coords, interpolate_fused_affine, extract_corners, create_batched_medimage, unbatch_medimage, to_backend
 using KernelAbstractions
-using CUDA
 
 export rotate_mi, crop_mi, pad_mi, translate_mi, scale_mi, computeIndexToPhysicalPointMatrices_Julia, transformIndexToPhysicalPoint_Julia, get_voxel_center_Julia, get_real_center_Julia, Rodrigues_rotation_matrix, crop_image_around_center, pad_or_crop_mi
 export affine_transform_mi, create_affine_matrix, compose_affine_matrices
@@ -683,30 +682,7 @@ function affine_transform_mi(image::BatchedMedImage, affine_matrix::Union{Matrix
     # 2. Determine backend and move matrices
     backend = KernelAbstractions.get_backend(image.voxel_data)
 
-    if !(backend isa KernelAbstractions.CPU)
-         # Assume using CUDA or similar
-         # We need to construct backend-specific array
-         # Simple generic way:
-         # Use KernelAbstractions.zeros to init and copy? Or just convert if we knew the type.
-         # For now, we rely on the fact that if image.voxel_data is CuArray, we can use CuArray(matrices_inv).
-         # But we want to be generic.
-         # Utils.cast_to_array_b_type? No.
-         # We can try to match the array type container.
-         # Or simply use KernelAbstractions.allocate?
-
-         # Note: `is_cuda_array` is available.
-         if is_cuda_array(image.voxel_data)
-             # This requires CUDA.jl to be loaded if we call CuArray explicitly,
-             # but Utils imports it.
-             # Better to use a backend-agnostic way or rely on Utils helper?
-             # For now, let's assume if it is CUDA array, we can make CuArray.
-             # However, Basic_transformations doesn't depend on CUDA explicitly.
-             # We can define a helper in Utils to "move_to_device(data, reference_array)".
-             # Or just use `similar` and copyto!
-
-             matrices_inv = CuArray(matrices_inv)
-         end
-    end
+    matrices_inv = to_backend(backend, matrices_inv)
 
     # 3. Perform Fused Affine Interpolation
     # Use median of 8 corners (from first batch slice) as extrapolation value

@@ -58,6 +58,10 @@ using .TestConfig
             @test MedImages.MedImage_data_struct.CUDA_current_device isa MedImages.MedImage_data_struct.current_device_enum
             @test MedImages.MedImage_data_struct.AMD_current_device isa MedImages.MedImage_data_struct.current_device_enum
             @test MedImages.MedImage_data_struct.ONEAPI_current_device isa MedImages.MedImage_data_struct.current_device_enum
+            @test MedImages.MedImage_data_struct.METAL_current_device isa MedImages.MedImage_data_struct.current_device_enum
+            # HDF5 files store the integer value, so existing members must keep theirs
+            @test Int.(instances(MedImages.MedImage_data_struct.current_device_enum)) == (0, 1, 2, 3, 4)
+            @test Int(MedImages.MedImage_data_struct.METAL_current_device) == 4
         end
 
         @testset "Image_subtype enum" begin

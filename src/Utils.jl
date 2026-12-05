@@ -3,6 +3,8 @@ using ..MedImage_data_struct
 using CUDA
 using KernelAbstractions, Interpolations
 import KernelAbstractions: synchronize, get_backend
+using Adapt
+using GPUArraysCore: @allowscalar
 using Enzyme
 using ChainRulesCore
 import Random
@@ -18,7 +20,7 @@ export TransformIndexToPhysicalPoint_julia
 export ensure_tuple
 export create_nii_from_medimage
 export resample_kernel_launch
-export is_cuda_array, extract_corners
+export is_cuda_array, is_gpu_array, extract_corners
 export create_batched_medimage, unbatch_medimage
 export interpolate_fused_affine
 export generate_affine_coords
@@ -33,14 +35,43 @@ Check if array is on GPU
 is_cuda_array(arr) = isa(arr, CuArray)
 
 """
-Extract 8 corner values safely from CUDA or CPU arrays.
+    to_backend(backend, x)
+
+Return `x` stored on `backend` (`Array` for the CPU, the backend's own array type
+for a GPU). `x` is returned as is when it already lives there.
+"""
+to_backend(backend::KernelAbstractions.Backend, x) = Adapt.adapt(backend, x)
+
+"""
+    copy_to_backend(backend, x)
+
+Like [`to_backend`](@ref), but the result never aliases `x`. Use it for arrays
+that are mutated afterwards, such as the shadow arrays handed to Enzyme.
+"""
+function copy_to_backend(backend::KernelAbstractions.Backend, x)
+    backend isa KernelAbstractions.CPU && return Array(x)
+    y = Adapt.adapt(backend, x)
+    return y === x ? copy(x) : y
+end
+
+"""
+    is_gpu_array(arr)
+
+`true` when `arr` is stored on a GPU backend (CUDA, Metal, ...), also through a
+view or reshape.
+"""
+is_gpu_array(arr) = get_backend(arr) isa KernelAbstractions.GPU
+ChainRulesCore.@non_differentiable is_gpu_array(::Any)
+
+"""
+Extract 8 corner values safely from GPU or CPU arrays.
 Uses @allowscalar for GPU arrays since 8 scalar reads is faster than kernel setup.
 """
 function extract_corners(arr::AbstractArray{T,3}) where T
     dims = size(arr)
-    if is_cuda_array(arr)
+    if is_gpu_array(arr)
         # Allow 8 scalar reads - faster than kernel setup for so few values
-        return CUDA.@allowscalar [
+        return @allowscalar [
             arr[1, 1, 1], arr[1, 1, dims[3]],
             arr[1, dims[2], 1], arr[1, dims[2], dims[3]],
             arr[dims[1], 1, 1], arr[dims[1], 1, dims[3]],
@@ -529,14 +560,11 @@ function interpolate_pure(points_to_interpolate, input_array, input_array_spacin
             end
 
             # Move to device if needed
-            if backend isa KernelAbstractions.GPU
-                 spacing_mat = CuArray(spacing_mat)
-            end
-            input_array_spacing = spacing_mat
+            input_array_spacing = to_backend(backend, spacing_mat)
         end
 
         # Prepare safe Const arguments for kernels (consistency with AD)
-        extrapolate_value_arr = backend isa KernelAbstractions.GPU ? CuArray([Float32(extrapolate_value)]) : [Float32(extrapolate_value)]
+        extrapolate_value_arr = to_backend(backend, [Float32(extrapolate_value)])
 
         if backend isa KernelAbstractions.CPU
             # Use KA kernel on CPU
@@ -555,8 +583,8 @@ function interpolate_pure(points_to_interpolate, input_array, input_array_spacin
         source_arr_shape = size(input_array)
 
         # Prepare safe Const arguments for kernels
-        extrapolate_value_arr = backend isa KernelAbstractions.GPU ? CuArray([Float32(extrapolate_value)]) : [Float32(extrapolate_value)]
-        spacing_arr = backend isa KernelAbstractions.GPU ? CuArray(Float32[input_array_spacing...]) : Float32[input_array_spacing...]
+        extrapolate_value_arr = to_backend(backend, [Float32(extrapolate_value)])
+        spacing_arr = to_backend(backend, Float32[input_array_spacing...])
 
         if backend isa KernelAbstractions.CPU
             # Use KA kernel on CPU
@@ -607,20 +635,17 @@ function ChainRulesCore.rrule(::typeof(interpolate_pure), points_to_interpolate,
                     spacing_mat[2, b] = Float32(input_array_spacing[b][2])
                     spacing_mat[3, b] = Float32(input_array_spacing[b][3])
                 end
-                if backend isa KernelAbstractions.GPU
-                     spacing_mat = CuArray(spacing_mat)
-                end
-                spacing_arg = spacing_mat
+                spacing_arg = to_backend(backend, spacing_mat)
             end
         end
 
         # Use Enzyme directly via a wrapper (User's Pattern)
         d_input = zero(input_array)
         d_points = zero(points_to_interpolate)
-        d_output = backend isa KernelAbstractions.GPU ? CuArray(unthunk(d_output_unthunked)) : Array(unthunk(d_output_unthunked))
+        d_output = copy_to_backend(backend, unthunk(d_output_unthunked))
 
         # Prepare safe Const arguments for GPU Enzyme
-        extrapolate_value_arr = backend isa KernelAbstractions.GPU ? CuArray([Float32(extrapolate_value)]) : [Float32(extrapolate_value)]
+        extrapolate_value_arr = to_backend(backend, [Float32(extrapolate_value)])
         
         if is_batched
             function wrapper_4d(kernel, out, src_sh, src, pts, sp, kbs, ev, inn, pbs, nd)
@@ -646,7 +671,7 @@ function ChainRulesCore.rrule(::typeof(interpolate_pure), points_to_interpolate,
 
         else
             # 3D
-            spacing_arr = backend isa KernelAbstractions.GPU ? CuArray(Float32[input_array_spacing...]) : Float32[input_array_spacing...]
+            spacing_arr = to_backend(backend, Float32[input_array_spacing...])
             function wrapper_3d(kernel, out, src_sh, src, pts, sp, kbs, ev, inn, nd)
                  kernel(out, src_sh, src, pts, sp, kbs, ev, inn, ndrange=nd)
                  return nothing
@@ -701,8 +726,8 @@ function interpolate_fused_affine(input_array, affine_matrices, output_size, int
     is_nearest = (interpolator_enum == Nearest_neighbour_en)
     
     # Prepare safe Const arguments for kernels
-    extrapolate_value_arr = backend isa KernelAbstractions.GPU ? CuArray([Float32(extrapolate_value)]) : [Float32(extrapolate_value)]
-    center_shift_arr = backend isa KernelAbstractions.GPU ? CuArray(Float32[center_shift_tuple...]) : Float32[center_shift_tuple...]
+    extrapolate_value_arr = to_backend(backend, [Float32(extrapolate_value)])
+    center_shift_arr = to_backend(backend, Float32[center_shift_tuple...])
     
     kernel = fused_affine_interpolate_kernel(backend)
     kernel(out_res, source_shape, input_array, affine_matrices, out_size_ka, center_shift_arr, keep_begining_same, extrapolate_value_arr, is_nearest, ndrange=total_threads)
@@ -734,7 +759,7 @@ function ChainRulesCore.rrule(::typeof(interpolate_fused_affine), input_array, a
         # Use Enzyme directly via a wrapper (User's Pattern)
         d_input = zero(input_array)
         d_affine = zero(affine_matrices)
-        d_output = backend isa KernelAbstractions.GPU ? CuArray(d_output_raw) : Array(d_output_raw)
+        d_output = copy_to_backend(backend, d_output_raw)
 
         function wrapper(kernel, out, src_sh, src, mat, out_sh, shift, kbs, ev, inn, nd)
             kernel(out, src_sh, src, mat, out_sh, shift, kbs, ev, inn, ndrange=nd)
@@ -744,8 +769,8 @@ function ChainRulesCore.rrule(::typeof(interpolate_fused_affine), input_array, a
         kernel_spec = fused_affine_interpolate_kernel(backend)
 
         # Prepare safe Const arguments for GPU Enzyme
-        extrapolate_value_arr = backend isa KernelAbstractions.GPU ? CuArray([Float32(extrapolate_value)]) : [Float32(extrapolate_value)]
-        center_shift_arr = backend isa KernelAbstractions.GPU ? CuArray(Float32[center_shift_tuple...]) : Float32[center_shift_tuple...]
+        extrapolate_value_arr = to_backend(backend, [Float32(extrapolate_value)])
+        center_shift_arr = to_backend(backend, Float32[center_shift_tuple...])
 
         Enzyme.autodiff(
             Reverse,
@@ -812,9 +837,9 @@ function interpolate_my(points_to_interpolate, input_array, input_array_spacing,
         is_nearest_neighbour = (interpolator_enum == Nearest_neighbour_en)
 
         # Ensure points_to_interpolate is on the same backend as input_array
-        # This is necessary for CUDA arrays to work correctly
-        if is_cuda_array(input_array) && !is_cuda_array(points_to_interpolate)
-            points_to_interpolate = CuArray(Float32.(points_to_interpolate))
+        # This is necessary for GPU arrays to work correctly
+        if is_gpu_array(input_array) && !is_gpu_array(points_to_interpolate)
+            points_to_interpolate = to_backend(get_backend(input_array), Float32.(points_to_interpolate))
         end
 
         # Call pure function for differentiability (has rrule defined)
@@ -1547,7 +1572,7 @@ function ChainRulesCore.rrule(::typeof(generate_affine_coords), spatial_size, af
                 Const(center_shift_tuple)
             )
             
-            return NoTangent(), NoTangent(), CuArray(d_mats_cpu), NoTangent()
+            return NoTangent(), NoTangent(), to_backend(backend, d_mats_cpu), NoTangent()
         end
     end
 
@@ -1694,21 +1719,21 @@ function ChainRulesCore.rrule(::typeof(resample_kernel_launch), image_data, old_
             # This matches the working example pattern for Enzyme + KernelAbstractions GPU autodiff
 
             # Ensure gradient arrays are on GPU
-            d_output = is_cuda_array(output) && !is_cuda_array(d_output_raw) ? CuArray(d_output_raw) : d_output_raw
-            d_image = is_cuda_array(image_data) && !is_cuda_array(d_image) ? CuArray(d_image) : d_image
+            d_output = to_backend(backend, d_output_raw)
+            d_image = to_backend(backend, d_image)
 
             # Convert tuples to GPU arrays (matching working example pattern)
-            old_spacing_arr = CuArray(Float32[old_spacing...])
-            new_spacing_arr = CuArray(Float32[new_spacing...])
-            new_dims_arr = CuArray(Int32[new_dims...])
+            old_spacing_arr = to_backend(backend, Float32[old_spacing...])
+            new_spacing_arr = to_backend(backend, Float32[new_spacing...])
+            new_dims_arr = to_backend(backend, Int32[new_dims...])
             src_dims = size(image_data)
-            src_dims_arr = CuArray(Int32[src_dims...])
+            src_dims_arr = to_backend(backend, Int32[src_dims...])
 
             # Shadow arrays for spacing/dims (not differentiated but need Duplicated for pattern)
-            d_osp = CUDA.zeros(Float32, 3)
-            d_nsp = CUDA.zeros(Float32, 3)
-            d_ndims = CUDA.zeros(Int32, 3)
-            d_src_dims = CUDA.zeros(Int32, 3)
+            d_osp = KernelAbstractions.zeros(backend, Float32, 3)
+            d_nsp = KernelAbstractions.zeros(backend, Float32, 3)
+            d_ndims = KernelAbstractions.zeros(backend, Int32, 3)
+            d_src_dims = KernelAbstractions.zeros(backend, Int32, 3)
 
             # ndrange computed as scalar to avoid GPU scalar indexing in launcher
             ndrange_val = prod(new_dims)
@@ -1755,7 +1780,7 @@ function ChainRulesCore.rrule(::typeof(resample_kernel_launch), image_data, old_
         end
 
         # Convert gradients back to CPU if needed for Zygote
-        d_image_out = is_cuda_array(d_image) ? Array(d_image) : d_image
+        d_image_out = is_gpu_array(d_image) ? Array(d_image) : d_image
         return NoTangent(), d_image_out, NoTangent(), NoTangent(), NoTangent(), NoTangent()
     end
     return output, resample_pullback
@@ -1883,7 +1908,7 @@ Extracts a deterministic subset of coordinates for non-zero voxels in a mask.
 Pads with (-1.0, -1.0, -1.0) if fewer than max_points are found.
 """
 function extract_points_from_mask(mask::AbstractArray{T, 3}, max_points::Int) where {T}
-    # findall always returns indices on CPU for CuArrays (scalar indexing warning)
+    # findall always returns indices on CPU for GPU arrays (scalar indexing warning)
     # but for small masks it's okay. For large ones we should use GPU kernels
     # to find non-zero indices.
     indices = findall(mask .> 0)
