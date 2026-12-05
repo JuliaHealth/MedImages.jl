@@ -3,6 +3,7 @@
 [![Stable](https://img.shields.io/badge/docs-stable-blue.svg)](https://juliahealth.org/MedImages.jl/stable)
 [![Dev](https://img.shields.io/badge/docs-dev-blue.svg)](https://juliahealth.org/MedImages.jl/dev)
 [![Build Status](https://github.com/JuliaHealth/MedImages.jl/actions/workflows/CI.yml/badge.svg)](https://github.com/JuliaHealth/MedImages.jl/actions/workflows/CI.yml)
+[![Coverage](https://codecov.io/gh/JuliaHealth/MedImages.jl/branch/main/graph/badge.svg)](https://codecov.io/gh/JuliaHealth/MedImages.jl)
 
 GPU-accelerated, differentiable medical image processing in Julia. Unified I/O for NIfTI, DICOM, HDF5, and MHA with automatic spatial metadata management.
 
@@ -228,6 +229,17 @@ Test data goes in `test_data/`. Run `make download-data` for real benchmark data
 ## Contributing
 
 Contributions are welcome, particularly from those with medical imaging or ultrasonography expertise.
+
+[CONTRIBUTING.md](CONTRIBUTING.md) explains how to report an issue, how to run the tests and what to check before you open a pull request. Everyone who takes part follows the [Code of Conduct](CODE_OF_CONDUCT.md). Code is formatted in Blue style, configured in `.JuliaFormatter.toml`.
+
+Most tests compare MedImages.jl with SimpleITK, so they need a Python that has `SimpleITK` and `numpy`:
+
+```bash
+python -m pip install SimpleITK numpy
+PYTHON=$(which python) julia --project=. -e 'using Pkg; Pkg.build("PyCall"); Pkg.test()'
+```
+
+On Apple Silicon the suite also runs the transforms on the GPU through Metal.jl. Set `MEDIMAGES_TEST_BACKENDS=none` to run on the CPU only.
 
 ## References
 
