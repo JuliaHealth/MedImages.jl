@@ -141,8 +141,13 @@ end
 
 Change the orientation of a `MedImage` to a target orientation (e.g., "RAS", "LPS").
 """
+# The orientation lookup is a Dict keyed by the direction tuple, and `-0.0` and
+# `0.0` are different keys. File readers return `-0.0` in direction cosines
+# (volume-0.nii.gz loads as (1.0, 0.0, 0.0, 0.0, -1.0, -0.0, 0.0, 0.0, -1.0)).
+direction_key(direction) = map(x -> x + zero(x), direction)
+
 function change_orientation(im::MedImage, new_orientation::Orientation_code)::MedImage
-    old_orientation = Orientation_dicts.number_to_enum_orientation_dict[im.direction]
+    old_orientation = Orientation_dicts.number_to_enum_orientation_dict[direction_key(im.direction)]
     reorient_operation = Orientation_dicts.orientation_pair_to_operation_dict[(old_orientation, new_orientation)]
     return change_orientation_main(im, new_orientation, reorient_operation)
 end
@@ -160,7 +165,7 @@ function ChainRulesCore.rrule(::typeof(change_orientation), im::MedImage, new_or
         if isnothing(d_voxel) || d_voxel isa ChainRulesCore.NoTangent || d_voxel isa ChainRulesCore.ZeroTangent
             return NoTangent(), Tangent{MedImage}(; voxel_data=ChainRulesCore.ZeroTangent()), NoTangent()
         end
-        old_orientation = Orientation_dicts.number_to_enum_orientation_dict[im.direction]
+        old_orientation = Orientation_dicts.number_to_enum_orientation_dict[direction_key(im.direction)]
         reorient_op = Orientation_dicts.orientation_pair_to_operation_dict[(old_orientation, new_orientation)]
         perm = reorient_op[1]; reverse_axes = reorient_op[2]
         d_voxel_back = d_voxel
