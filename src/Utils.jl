@@ -1,10 +1,10 @@
 module Utils
 using ..MedImage_data_struct
-using CUDA
 using KernelAbstractions, Interpolations
 import KernelAbstractions: synchronize, get_backend
 using Adapt
 using GPUArraysCore: @allowscalar
+using Parameters: reconstruct
 using Enzyme
 using ChainRulesCore
 import Random
@@ -21,6 +21,7 @@ export ensure_tuple
 export create_nii_from_medimage
 export resample_kernel_launch
 export is_cuda_array, is_gpu_array, extract_corners
+export to_backend, device_enum
 export create_batched_medimage, unbatch_medimage
 export interpolate_fused_affine
 export generate_affine_coords
@@ -30,9 +31,15 @@ import ..MedImage_data_struct: MedImage, BatchedMedImage, Interpolator_enum, Mod
 
 # CUDA detection utilities
 """
-Check if array is on GPU
+    is_cuda_array(arr)
+
+`true` when `arr` is a `CuArray`. CUDA.jl is a weak dependency: the method that
+returns `true` is defined by the `MedImagesCUDAExt` extension, which Julia loads
+once `CUDA` is loaded. Without CUDA.jl this is always `false`.
+
+Prefer [`is_gpu_array`](@ref), which covers every GPU backend.
 """
-is_cuda_array(arr) = isa(arr, CuArray)
+is_cuda_array(arr) = false
 
 """
     to_backend(backend, x)
@@ -41,6 +48,52 @@ Return `x` stored on `backend` (`Array` for the CPU, the backend's own array typ
 for a GPU). `x` is returned as is when it already lives there.
 """
 to_backend(backend::KernelAbstractions.Backend, x) = Adapt.adapt(backend, x)
+
+"""
+    device_enum(backend) -> current_device_enum
+
+The `current_device_enum` member that names `backend`. The methods for GPU
+backends are defined by the package extensions (`CUDABackend` by
+`MedImagesCUDAExt`, `MetalBackend` by `MedImagesMetalExt`).
+"""
+device_enum(::KernelAbstractions.CPU) = MedImage_data_struct.CPU_current_device
+device_enum(backend::KernelAbstractions.Backend) =
+    throw(ArgumentError("MedImages has no current_device_enum member for $(typeof(backend))"))
+
+"""
+    backend_eltype(backend, T)
+
+Element type used to store values of type `T` on `backend`. It is `T` itself
+unless the backend cannot represent it: Metal has no `Float64`, so
+`MedImagesMetalExt` maps `Float64` to `Float32`.
+"""
+backend_eltype(::KernelAbstractions.Backend, ::Type{T}) where {T} = T
+
+"""
+    to_backend(backend, im::MedImage)
+    to_backend(backend, im::BatchedMedImage)
+
+Return `im` with its voxel data stored on `backend` and `current_device` set to
+match. Voxel values are converted with [`backend_eltype`](@ref) when the backend
+cannot hold their type. Origin, spacing, direction and all other metadata are
+unchanged and stay on the CPU.
+
+# Examples
+```julia
+using MedImages, Metal
+gpu_im = to_backend(MetalBackend(), im)   # Float64 voxels become Float32
+rotated = rotate_mi(gpu_im, 3, 0.3, Linear_en)
+cpu_im = to_backend(KernelAbstractions.CPU(), rotated)
+```
+"""
+function to_backend(backend::KernelAbstractions.Backend, im::Union{MedImage,BatchedMedImage})
+    data = im.voxel_data
+    T = backend_eltype(backend, eltype(data))
+    if T !== eltype(data)
+        data = T.(data)
+    end
+    return reconstruct(im; voxel_data=to_backend(backend, data), current_device=device_enum(backend))
+end
 
 """
     copy_to_backend(backend, x)
