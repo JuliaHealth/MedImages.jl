@@ -97,7 +97,7 @@ For the second row, compute the gradient on the CPU: move the image with `to_bac
 
 This part is for maintainers. It records what was tried in December 2026.
 
-Enzyme asks the GPU package for a compiler job through `EnzymeCore.compiler_job_from_backend`. Metal.jl 1.11.1 does not implement it. Metal.jl 1.13.0 does, in an `EnzymeCoreExt` extension, and cannot be installed in the same environment as MedImages: MedImages depends on Lux, the ComponentArrays releases that Lux accepts cap KernelAbstractions at 0.9, and Metal.jl 1.13 needs KernelAbstractions 0.10.
+Enzyme asks the GPU package for a compiler job through `EnzymeCore.compiler_job_from_backend`. Metal.jl 1.11.1 does not implement it. Metal.jl 1.13.0 does, in an `EnzymeCoreExt` extension, and cannot be installed in the same environment as MedImages: `Project.toml` caps KernelAbstractions at 0.9, and Metal.jl 1.13 needs KernelAbstractions 0.10. The cap exists because the CPU backend of KernelAbstractions 0.10 compiles kernels through POCL, and the Enzyme call in the MedImages rules then stops with `LLVM error: broken gc calling conv fix` (KernelAbstractions 0.10.9, Enzyme 0.13.221, Julia 1.11.9).
 
 A newer Metal.jl would not be enough. The kernel behind these transforms, `Utils.interpolate_kernel`, was copied into a separate environment with Metal.jl 1.13.0, KernelAbstractions 0.10.9 and Enzyme 0.13.221, and differentiated in reverse mode with the same `Enzyme.autodiff` call that the MedImages rule makes:
 

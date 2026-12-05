@@ -192,7 +192,7 @@ rotated_full = rotate_mi(image, 2, 30.0, Linear_en, false)
 **Notes:**
 - Rotation center is the image center
 - Uses Rodrigues' rotation formula internally
-- Fill value for areas outside original image is 0.0
+- Fill value for areas outside the original image is the median of its eight corner voxels
 
 ---
 
@@ -337,7 +337,7 @@ Resample an image to new voxel spacing.
 - `im`: Input MedImage
 - `new_spacing::Tuple{Float64,Float64,Float64}`: Desired spacing (x,y,z) in mm
 - `interpolator_enum`: Interpolation method
-- `use_cuda::Bool=false`: Whether to use CUDA acceleration
+- `value_to_extrapolate`: Value for voxels outside the input image (default: median of the eight corner voxels of the input)
 
 **Returns:**
 - `MedImage`: Resampled image with new spacing and dimensions
