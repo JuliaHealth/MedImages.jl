@@ -157,7 +157,8 @@ function brute_force_find_perm_spacing(spacing_source, spacing_target)
             curr = spacing_source
         end
 
-        if (curr == spacing_target)
+        # collect: spacing_target may be a Tuple, and a Vector never equals a Tuple
+        if (curr == collect(spacing_target))
             # println("Found spacing perm")
             # println(p)
             # println(c)

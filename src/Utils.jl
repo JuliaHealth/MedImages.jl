@@ -1426,13 +1426,13 @@ end
 gpu_extrapolate_value(::Type{T}, v) where {T<:Integer} = round(T, v)
 gpu_extrapolate_value(::Type{T}, v) where {T} = convert(T, v)
 
-function resample_kernel_launch(image_data, old_spacing, new_spacing, new_dims, interpolator_enum)
+function resample_kernel_launch(image_data, old_spacing, new_spacing, new_dims, interpolator_enum, extrapolate_value=nothing)
     # Output array
     output = similar(image_data, new_dims)
 
-    # Compute extrapolation value as median of the 8 corners
-    corners = extract_corners(image_data)
-    extrap_val = median(corners)
+    # Value for output voxels that fall outside the source image: the caller's
+    # value, or by default the median of the 8 corner voxels
+    extrap_val = extrapolate_value === nothing ? median(extract_corners(image_data)) : extrapolate_value
 
     # Select backend
     backend = get_backend(output)
@@ -1757,7 +1757,14 @@ function unbatch_medimage(batched_image::BatchedMedImage)::Vector{MedImage}
 end
 
 function ChainRulesCore.rrule(::typeof(resample_kernel_launch), image_data, old_spacing, new_spacing, new_dims, interpolator_enum)
-    output = resample_kernel_launch(image_data, old_spacing, new_spacing, new_dims, interpolator_enum)
+    output, pullback = ChainRulesCore.rrule(resample_kernel_launch, image_data, old_spacing, new_spacing, new_dims, interpolator_enum, nothing)
+    # One tangent fewer: this method has no extrapolate_value argument
+    return output, d_output -> pullback(d_output)[1:6]
+end
+
+# The out-of-bounds value is a constant, so it does not enter the pullback.
+function ChainRulesCore.rrule(::typeof(resample_kernel_launch), image_data, old_spacing, new_spacing, new_dims, interpolator_enum, extrapolate_value)
+    output = resample_kernel_launch(image_data, old_spacing, new_spacing, new_dims, interpolator_enum, extrapolate_value)
 
     function resample_pullback(d_output_unthunked)
         d_output_raw = unthunk(d_output_unthunked)
@@ -1866,7 +1873,7 @@ function ChainRulesCore.rrule(::typeof(resample_kernel_launch), image_data, old_
 
         # Convert gradients back to CPU if needed for Zygote
         d_image_out = is_gpu_array(d_image) ? Array(d_image) : d_image
-        return NoTangent(), d_image_out, NoTangent(), NoTangent(), NoTangent(), NoTangent()
+        return NoTangent(), d_image_out, NoTangent(), NoTangent(), NoTangent(), NoTangent(), NoTangent()
     end
     return output, resample_pullback
 end
