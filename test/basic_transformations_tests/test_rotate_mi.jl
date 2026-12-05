@@ -98,39 +98,34 @@ end
                 for axis in ROTATION_AXES
                     for theta in ROTATION_ANGLES
                         @testset "axis=$axis, theta=$theta" begin
-                            try
-                                # SimpleITK reference
-                                rotated_sitk = rotation3d_sitk(sitk_image, axis, theta, sitk_interp)
+                            # SimpleITK reference
+                            rotated_sitk = rotation3d_sitk(sitk_image, axis, theta, sitk_interp)
 
-                                # Save reference output
-                                output_file = joinpath(output_dir, "rotated_$(interp_name)_$(axis)_$(theta)_sitk.nii.gz")
-                                sitk.WriteImage(rotated_sitk, output_file)
+                            # Save reference output
+                            output_file = joinpath(output_dir, "rotated_$(interp_name)_$(axis)_$(theta)_sitk.nii.gz")
+                            sitk.WriteImage(rotated_sitk, output_file)
 
-                                # MedImages implementation
-                                med_im_rotated = MedImages.rotate_mi(med_im, axis, theta, interp)
+                            # MedImages implementation
+                            med_im_rotated = MedImages.rotate_mi(med_im, axis, theta, interp)
 
-                                # Save MedImages output
-                                mi_output_file = joinpath(output_dir, "rotated_$(interp_name)_$(axis)_$(theta)_mi.nii.gz")
-                                create_nii_from_medimage_for_test(med_im_rotated, mi_output_file)
+                            # Save MedImages output
+                            mi_output_file = joinpath(output_dir, "rotated_$(interp_name)_$(axis)_$(theta)_mi.nii.gz")
+                            create_nii_from_medimage_for_test(med_im_rotated, mi_output_file)
 
-                                # Compare results
-                                # Note: MedImages rotate_mi uses ImageTransformations.warp with
-                                # a different algorithm than SimpleITK's Euler3DTransform+Resample.
-                                # The rotation implementations produce different voxel values,
-                                # so we skip voxel comparison and only verify metadata.
-                                # Voxel comparison is skipped (per the note above): MedImages'
-                                # rotate_mi and SimpleITK's Euler3DTransform use opposite
-                                # handedness and different edge/fill handling, so per-voxel
-                                # equality is not meaningful here. Correctness of rotate_mi vs
-                                # SimpleITK is shown separately (paper_figures/fig3, Pearson 1.0).
-                                test_object_equality(med_im_rotated, rotated_sitk;
-                                    allow_dimension_mismatch=false, skip_voxel_comparison=true, origin_atol=20.0)
+                            # Compare results
+                            # Note: MedImages rotate_mi uses ImageTransformations.warp with
+                            # a different algorithm than SimpleITK's Euler3DTransform+Resample.
+                            # The rotation implementations produce different voxel values,
+                            # so we skip voxel comparison and only verify metadata.
+                            # Voxel comparison is skipped (per the note above): MedImages'
+                            # rotate_mi and SimpleITK's Euler3DTransform use opposite
+                            # handedness and different edge/fill handling, so per-voxel
+                            # equality is not meaningful here. Correctness of rotate_mi vs
+                            # SimpleITK is shown separately (paper_figures/fig3, Pearson 1.0).
+                            test_object_equality(med_im_rotated, rotated_sitk;
+                                allow_dimension_mismatch=false, skip_voxel_comparison=true, origin_atol=20.0)
 
-                                @test true
-                            catch e
-                                @test_broken false
-                                @info "Error in rotation test (interp=$interp_name, axis=$axis, theta=$theta): $e"
-                            end
+                            @test true
                         end
                     end
                 end

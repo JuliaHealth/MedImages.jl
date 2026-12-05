@@ -43,29 +43,24 @@ end
             orientation_str = orientation_to_string(orientation_enum)
 
             @testset "Orientation: $orientation_str" begin
-                try
-                    # SimpleITK reference
-                    sitk_image = change_image_orientation_sitk(TEST_NIFTI_FILE, orientation_str)
+                # SimpleITK reference
+                sitk_image = change_image_orientation_sitk(TEST_NIFTI_FILE, orientation_str)
 
-                    # Save reference output
-                    output_file = joinpath(output_dir, "oriented_$(orientation_str)_sitk.nii.gz")
-                    sitk.WriteImage(sitk_image, output_file)
+                # Save reference output
+                output_file = joinpath(output_dir, "oriented_$(orientation_str)_sitk.nii.gz")
+                sitk.WriteImage(sitk_image, output_file)
 
-                    # MedImages implementation
-                    med_im_oriented = MedImages.change_orientation(med_im, orientation_enum)
+                # MedImages implementation
+                med_im_oriented = MedImages.change_orientation(med_im, orientation_enum)
 
-                    # Save MedImages output
-                    mi_output_file = joinpath(output_dir, "oriented_$(orientation_str)_mi.nii.gz")
-                    create_nii_from_medimage_for_test(med_im_oriented, mi_output_file)
+                # Save MedImages output
+                mi_output_file = joinpath(output_dir, "oriented_$(orientation_str)_mi.nii.gz")
+                create_nii_from_medimage_for_test(med_im_oriented, mi_output_file)
 
-                    # Compare results
-                    test_object_equality(med_im_oriented, sitk_image)
+                # Compare results
+                test_object_equality(med_im_oriented, sitk_image; voxel_exact=true)
 
-                    @test true
-                catch e
-                    @test_broken false
-                    @info "Error in orientation test ($orientation_str): $e"
-                end
+                @test true
             end
         end
     end

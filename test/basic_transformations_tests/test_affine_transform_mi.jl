@@ -1,5 +1,5 @@
-using Pkg
-Pkg.activate(".")
+# test/basic_transformations_tests/test_affine_transform_mi.jl
+# Tests for affine_transform_mi on a single MedImage
 
 using Test
 using MedImages

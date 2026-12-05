@@ -15,12 +15,10 @@ export SCALE_ZOOM_VALUES
 export SPACING_TEST_VALUES
 export AVAILABLE_ORIENTATIONS
 
-# Import TEST_DATA_DIR from TestHelpers
-const TEST_DATA_DIR = joinpath(@__DIR__, "..", "test_data")
+# The image files are set up in test_helpers.jl: generated phantoms by default,
+# the clinical CT when MEDIMAGES_TEST_FULL_RES is set.
+using ..TestHelpers: TEST_DATA_DIR, TEST_NIFTI_FILE, TEST_SYNTHETIC_FILE, FULL_RES
 
-# Primary test files
-const TEST_NIFTI_FILE = joinpath(TEST_DATA_DIR, "volume-0.nii.gz")
-const TEST_SYNTHETIC_FILE = joinpath(TEST_DATA_DIR, "synthethic_small.nii.gz")
 const TEST_DICOM_DIR = joinpath(TEST_DATA_DIR, "ScalarVolume_0")
 const TEST_HDF5_FILE = joinpath(TEST_DATA_DIR, "debug.h5")
 const TEST_FUNC_DATA_FILE = joinpath(TEST_DATA_DIR, "filtered_func_data.nii.gz")
@@ -44,9 +42,14 @@ const ROTATION_AXES = [1, 2, 3]
 const ROTATION_ANGLES = [30.0, 60.0, 90.0]
 
 # Crop test cases: [(crop_beginning, crop_size), ...]
-const CROP_TEST_CASES = [
+# One crop from the first voxel and one from an offset. The sizes fit the image
+# in use: 512 x 512 x 75 at full resolution, 64 x 56 x 24 for the phantom.
+const CROP_TEST_CASES = FULL_RES ? [
     ((0, 0, 0), (151, 156, 50)),
     ((15, 17, 7), (150, 150, 53))
+] : [
+    ((0, 0, 0), (19, 20, 7)),
+    ((5, 6, 3), (40, 31, 12))
 ]
 
 # Pad test cases: [(pad_begin, pad_end, pad_value), ...]
