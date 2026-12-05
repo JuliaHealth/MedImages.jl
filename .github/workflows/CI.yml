@@ -22,6 +22,10 @@ jobs:
   test:
     name: Julia ${{ matrix.julia-version }} - ${{ matrix.os }}
     runs-on: ${{ matrix.os }}
+    # A cold run spends most of its time precompiling dependencies; the suite
+    # itself takes a few minutes. The limit stops a hung job long before the
+    # 6 hour default.
+    timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
@@ -38,10 +42,10 @@ jobs:
             os: macos-latest
 
     steps:
+      # No `lfs: true`: the suite generates its input volumes (test/phantom.jl)
+      # and reads no LFS-tracked file.
       - name: Checkout repository
         uses: actions/checkout@v4
-        with:
-          lfs: true   # test_data/*.nii.gz are LFS-tracked; tests read them
 
       - name: Setup Julia
         uses: julia-actions/setup-julia@v2
@@ -70,6 +74,9 @@ jobs:
         uses: julia-actions/julia-runtest@v1
         env:
           PYTHON: python
+          # Fail instead of skipping the SimpleITK comparisons when the Python
+          # setup above is broken.
+          MEDIMAGES_TEST_REQUIRE_SITK: 'true'
 
       - name: Upload test outputs
         if: always()

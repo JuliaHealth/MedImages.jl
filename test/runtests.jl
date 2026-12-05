@@ -28,20 +28,21 @@ catch e
     false
 end
 
-PYCALL_AVAILABLE = try
-    using PyCall
-    sitk = pyimport("SimpleITK")
-    np = pyimport("numpy")
-    true
-catch e
-    @warn "PyCall/SimpleITK not available - some tests will be skipped: $e"
-    false
+using PyCall
+PYCALL_AVAILABLE = SITK_AVAILABLE
+if !PYCALL_AVAILABLE
+    # Most of the suite compares MedImages with SimpleITK and reads image files
+    # that SimpleITK writes (test/phantom.jl). Without it those testsets are
+    # skipped. CI sets MEDIMAGES_TEST_REQUIRE_SITK so that a broken Python setup
+    # fails the job instead of passing with a fraction of the tests.
+    if lowercase(get(ENV, "MEDIMAGES_TEST_REQUIRE_SITK", "false")) in ("1", "true", "yes")
+        error("MEDIMAGES_TEST_REQUIRE_SITK is set but SimpleITK or numpy cannot be imported through PyCall")
+    end
+    @warn "SimpleITK not available through PyCall - the tests that need it will be skipped"
 end
 
-# Create debug directory
-mkpath(DEBUG_DIR)
-
-@testset "MedImages.jl Complete Test Suite" begin
+# verbose = true prints the result and the wall time of every nested testset.
+@testset verbose = true "MedImages.jl Complete Test Suite" begin
 
     # Module structure tests
     @testset "Module Structure Tests" begin
@@ -58,29 +59,25 @@ mkpath(DEBUG_DIR)
     # Test data availability
     @testset "Test Data Availability" begin
         @test isdir(TEST_DATA_DIR)
+        @test isdir(TEST_DICOM_DIR)
 
-        if isfile(TEST_NIFTI_FILE)
-            @test true
-            @info "Found primary test NIfTI file: $TEST_NIFTI_FILE"
-        else
-            @test_broken false
-            @warn "Primary NIfTI test file not found: $TEST_NIFTI_FILE"
-        end
+        if PYCALL_AVAILABLE
+            @info "Primary test image: $(FULL_RES ? "clinical CT volume-0.nii.gz (MEDIMAGES_TEST_FULL_RES)" : "generated CT phantom")"
+            @test isfile(TEST_NIFTI_FILE)
+            @test isfile(TEST_SYNTHETIC_FILE)
 
-        if isfile(TEST_SYNTHETIC_FILE)
-            @test true
-            @info "Found synthetic test file: $TEST_SYNTHETIC_FILE"
-        else
-            @test_broken false
-            @warn "Synthetic test file not found: $TEST_SYNTHETIC_FILE"
-        end
-
-        if isdir(TEST_DICOM_DIR)
-            @test true
-            @info "Found DICOM test directory: $TEST_DICOM_DIR"
-        else
-            @test_broken false
-            @warn "DICOM test directory not found: $TEST_DICOM_DIR"
+            # The primary image has the properties the transform tests rely on.
+            sitk_image = pyimport("SimpleITK").ReadImage(TEST_NIFTI_FILE)
+            @test collect(sitk_image.GetDirection()) == [1.0, 0.0, 0.0, 0.0, -1.0, 0.0, 0.0, 0.0, -1.0]
+            @test length(unique(sitk_image.GetSpacing())) > 1
+            if !FULL_RES
+                @test sitk_image.GetSize() == TestHelpers.CT_PHANTOM_SIZE
+                @test all(isapprox.(sitk_image.GetSpacing(), TestHelpers.CT_PHANTOM_SPACING; atol=1e-6))
+                @test all(isapprox.(sitk_image.GetOrigin(), TestHelpers.CT_PHANTOM_ORIGIN; atol=1e-4))
+                phantom = MedImages.load_image(TEST_NIFTI_FILE, "CT")
+                @test phantom.voxel_data == TestHelpers.ct_phantom_array()
+                @test all(==(TestHelpers.CT_PHANTOM_BACKGROUND), MedImages.Utils.extract_corners(phantom.voxel_data))
+            end
         end
     end
 
@@ -216,13 +213,7 @@ mkpath(DEBUG_DIR)
     # Differentiability Tests
     if get(ENV, "SKIP_DIFFERENTIABILITY", "false") != "true"
         @testset "Differentiability Tests" begin
-            try
-                using Zygote
-                include("differentiability_tests/test_gradients.jl")
-            catch e
-                @warn "Zygote not available or failed to load: $e"
-                @test_skip "Zygote required for differentiability tests"
-            end
+            include("differentiability_tests/test_gradients.jl")
         end
     else
         @testset "Differentiability Tests" begin
@@ -259,12 +250,12 @@ MedImages.jl Test Suite Completed
 ==========================================
 
 Test Configuration:
-- Test data directory: $TEST_DATA_DIR
-- Primary test file (volume-0.nii.gz): $(isfile(TEST_NIFTI_FILE) ? "Found" : "Missing")
-- Secondary test file (synthethic_small.nii.gz): $(isfile(TEST_SYNTHETIC_FILE) ? "Found" : "Missing")
+- Primary test image: $(FULL_RES ? "clinical CT test_data/volume-0.nii.gz (MEDIMAGES_TEST_FULL_RES)" : "generated CT phantom") $(isfile(TEST_NIFTI_FILE) ? "(present)" : "(missing)")
+- Synthetic 32^3 image: $(isfile(TEST_SYNTHETIC_FILE) ? "generated" : "missing")
 - DICOM test directory: $(isdir(TEST_DICOM_DIR) ? "Found" : "Missing")
 - HDF5 available: $HDF5_AVAILABLE
-- PyCall/SimpleITK available: $PYCALL_AVAILABLE
+- SimpleITK available through PyCall: $PYCALL_AVAILABLE
+- GPU backends: $(isempty(GPU_BACKENDS) ? "none" : join((b.name for b in GPU_BACKENDS), ", "))
 
 Test output directories created in:
 $(joinpath(@__DIR__, "*_tests", "outputs"))

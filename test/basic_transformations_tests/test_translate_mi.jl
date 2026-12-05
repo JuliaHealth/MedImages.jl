@@ -42,43 +42,38 @@ end
                 for t_val in TRANSLATION_VALUES
                     for axis in TRANSLATION_AXES
                         @testset "val=$t_val, axis=$axis" begin
-                            try
-                                # SimpleITK reference
-                                sitk_translated = sitk_translate(sitk_image, t_val, axis)
+                            # SimpleITK reference
+                            sitk_translated = sitk_translate(sitk_image, t_val, axis)
 
-                                # Save reference output
-                                output_file = joinpath(output_dir, "translated_$(interp_name)_$(t_val)_$(axis)_sitk.nii.gz")
-                                sitk.WriteImage(sitk_translated, output_file)
+                            # Save reference output
+                            output_file = joinpath(output_dir, "translated_$(interp_name)_$(t_val)_$(axis)_sitk.nii.gz")
+                            sitk.WriteImage(sitk_translated, output_file)
 
-                                # MedImages implementation
-                                medIm_translated = MedImages.translate_mi(med_im, t_val, axis, interp)
+                            # MedImages implementation
+                            medIm_translated = MedImages.translate_mi(med_im, t_val, axis, interp)
 
-                                # Save MedImages output
-                                mi_output_file = joinpath(output_dir, "translated_$(interp_name)_$(t_val)_$(axis)_mi.nii.gz")
-                                create_nii_from_medimage_for_test(medIm_translated, mi_output_file)
+                            # Save MedImages output
+                            mi_output_file = joinpath(output_dir, "translated_$(interp_name)_$(t_val)_$(axis)_mi.nii.gz")
+                            create_nii_from_medimage_for_test(medIm_translated, mi_output_file)
 
-                                # Compare results
-                                # Note: translate_mi only modifies origin metadata, not voxel data.
-                                # SimpleITK TransformGeometry resamples the image which may produce
-                                # different origin values. We verify metadata is reasonable but
-                                # acknowledge the fundamental behavioral difference.
-                                @testset "Metadata Comparison" begin
-                                    @test isapprox(collect(sitk_translated.GetSpacing()), collect(medIm_translated.spacing); atol=0.1)
-                                    @test isapprox(collect(sitk_translated.GetDirection()), collect(medIm_translated.direction); atol=0.2)
-                                    # Origin comparison: SimpleITK TransformGeometry resamples while
-                                    # MedImages only modifies metadata. Skip strict comparison.
-                                    # Instead verify the translation was applied in the correct axis
-                                    mi_origin = collect(medIm_translated.origin)
-                                    orig_origin = collect(med_im.origin)
-                                    expected_shift = t_val * med_im.spacing[axis]
-                                    @test isapprox(mi_origin[axis] - orig_origin[axis], expected_shift; atol=0.1)
-                                end
-
-                                @test true
-                            catch e
-                                @test_broken false
-                                @info "Error in translate test (interp=$interp_name, val=$t_val, axis=$axis): $e"
+                            # Compare results
+                            # Note: translate_mi only modifies origin metadata, not voxel data.
+                            # SimpleITK TransformGeometry resamples the image which may produce
+                            # different origin values. We verify metadata is reasonable but
+                            # acknowledge the fundamental behavioral difference.
+                            @testset "Metadata Comparison" begin
+                                @test isapprox(collect(sitk_translated.GetSpacing()), collect(medIm_translated.spacing); atol=0.1)
+                                @test isapprox(collect(sitk_translated.GetDirection()), collect(medIm_translated.direction); atol=0.2)
+                                # Origin comparison: SimpleITK TransformGeometry resamples while
+                                # MedImages only modifies metadata. Skip strict comparison.
+                                # Instead verify the translation was applied in the correct axis
+                                mi_origin = collect(medIm_translated.origin)
+                                orig_origin = collect(med_im.origin)
+                                expected_shift = t_val * med_im.spacing[axis]
+                                @test isapprox(mi_origin[axis] - orig_origin[axis], expected_shift; atol=0.1)
                             end
+
+                            @test true
                         end
                     end
                 end

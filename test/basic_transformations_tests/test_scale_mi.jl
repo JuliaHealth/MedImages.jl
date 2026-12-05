@@ -52,32 +52,27 @@ end
             @testset "Interpolator: $interp_name" begin
                 for zoom in SCALE_ZOOM_VALUES
                     @testset "zoom=$zoom" begin
-                        try
-                            # SimpleITK reference
-                            sitk_scaled = sitk_scale(sitk_image, zoom, sitk_interp)
+                        # SimpleITK reference
+                        sitk_scaled = sitk_scale(sitk_image, zoom, sitk_interp)
 
-                            # Save reference output
-                            output_file = joinpath(output_dir, "scaled_$(interp_name)_$(zoom)_sitk.nii.gz")
-                            sitk.WriteImage(sitk_scaled, output_file)
+                        # Save reference output
+                        output_file = joinpath(output_dir, "scaled_$(interp_name)_$(zoom)_sitk.nii.gz")
+                        sitk.WriteImage(sitk_scaled, output_file)
 
-                            # MedImages implementation
-                            medIm_scaled = MedImages.scale_mi(med_im, zoom, interp)
+                        # MedImages implementation
+                        medIm_scaled = MedImages.scale_mi(med_im, zoom, interp)
 
-                            # Save MedImages output
-                            mi_output_file = joinpath(output_dir, "scaled_$(interp_name)_$(zoom)_mi.nii.gz")
-                            create_nii_from_medimage_for_test(medIm_scaled, mi_output_file)
+                        # Save MedImages output
+                        mi_output_file = joinpath(output_dir, "scaled_$(interp_name)_$(zoom)_mi.nii.gz")
+                        create_nii_from_medimage_for_test(medIm_scaled, mi_output_file)
 
-                            # Compare results
-                            # Note: MedImages.scale_mi changes array dimensions based on zoom factor,
-                            # while SimpleITK's ScaleTransform+Resample keeps dimensions fixed.
-                            # We allow dimension mismatch since this is intentional behavior.
-                            test_object_equality(medIm_scaled, sitk_scaled; allow_dimension_mismatch=true, origin_atol=20.0)
+                        # Compare results
+                        # Note: MedImages.scale_mi changes array dimensions based on zoom factor,
+                        # while SimpleITK's ScaleTransform+Resample keeps dimensions fixed.
+                        # We allow dimension mismatch since this is intentional behavior.
+                        test_object_equality(medIm_scaled, sitk_scaled; allow_dimension_mismatch=true, origin_atol=20.0)
 
-                            @test true
-                        catch e
-                            @test_broken false
-                            @info "Error in scale test (interp=$interp_name, zoom=$zoom): $e"
-                        end
+                        @test true
                     end
                 end
             end

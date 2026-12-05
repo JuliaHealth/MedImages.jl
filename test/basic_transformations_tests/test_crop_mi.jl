@@ -42,31 +42,26 @@ end
             @testset "Interpolator: $interp_name" begin
                 for (beginning, crop_size) in CROP_TEST_CASES
                     @testset "begin=$beginning, size=$crop_size" begin
-                        try
-                            # SimpleITK reference (cropping is interpolation-independent)
-                            cropped_sitk = sitk_crop(sitk_image, beginning, crop_size)
+                        # SimpleITK reference (cropping is interpolation-independent)
+                        cropped_sitk = sitk_crop(sitk_image, beginning, crop_size)
 
-                            # Save reference output
-                            output_file = joinpath(output_dir, "cropped_$(interp_name)_$(beginning)_$(crop_size)_sitk.nii.gz")
-                            sitk.WriteImage(cropped_sitk, output_file)
+                        # Save reference output
+                        output_file = joinpath(output_dir, "cropped_$(interp_name)_$(beginning)_$(crop_size)_sitk.nii.gz")
+                        sitk.WriteImage(cropped_sitk, output_file)
 
-                            # MedImages implementation
-                            # Julia dim1->X, dim2->Y, dim3->Z, so same order as SimpleITK (x,y,z)
-                            # No need to reverse the coordinates
-                            medIm_cropped = MedImages.crop_mi(med_im, beginning, crop_size, interp)
+                        # MedImages implementation
+                        # Julia dim1->X, dim2->Y, dim3->Z, so same order as SimpleITK (x,y,z)
+                        # No need to reverse the coordinates
+                        medIm_cropped = MedImages.crop_mi(med_im, beginning, crop_size, interp)
 
-                            # Save MedImages output
-                            mi_output_file = joinpath(output_dir, "cropped_$(interp_name)_$(beginning)_$(crop_size)_mi.nii.gz")
-                            create_nii_from_medimage_for_test(medIm_cropped, mi_output_file)
+                        # Save MedImages output
+                        mi_output_file = joinpath(output_dir, "cropped_$(interp_name)_$(beginning)_$(crop_size)_mi.nii.gz")
+                        create_nii_from_medimage_for_test(medIm_cropped, mi_output_file)
 
-                            # Compare results
-                            test_object_equality(medIm_cropped, cropped_sitk)
+                        # Compare results
+                        test_object_equality(medIm_cropped, cropped_sitk; voxel_exact=true)
 
-                            @test true
-                        catch e
-                            @test_broken false
-                            @info "Error in crop test (interp=$interp_name, begin=$beginning, size=$crop_size): $e"
-                        end
+                        @test true
                     end
                 end
             end
@@ -84,24 +79,14 @@ end
         med_im = load_test_image()
 
         @testset "Single voxel crop" begin
-            try
-                result = MedImages.crop_mi(med_im, (0, 0, 0), (1, 1, 1), MedImages.Linear_en)
-                @test size(result.voxel_data) == (1, 1, 1)
-            catch e
-                @test_broken false
-                @info "Error in single voxel crop: $e"
-            end
+            result = MedImages.crop_mi(med_im, (0, 0, 0), (1, 1, 1), MedImages.Linear_en)
+            @test size(result.voxel_data) == (1, 1, 1)
         end
 
         @testset "Full image crop (no-op)" begin
-            try
-                dims = size(med_im.voxel_data)
-                result = MedImages.crop_mi(med_im, (0, 0, 0), dims, MedImages.Linear_en)
-                @test size(result.voxel_data) == dims
-            catch e
-                @test_broken false
-                @info "Error in full image crop: $e"
-            end
+            dims = size(med_im.voxel_data)
+            result = MedImages.crop_mi(med_im, (0, 0, 0), dims, MedImages.Linear_en)
+            @test size(result.voxel_data) == dims
         end
     end
 end

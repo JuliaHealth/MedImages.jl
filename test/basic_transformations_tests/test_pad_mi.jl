@@ -46,31 +46,26 @@ end
             @testset "Interpolator: $interp_name" begin
                 for (pad_beg, pad_end, pad_val) in PAD_TEST_CASES
                     @testset "beg=$pad_beg, end=$pad_end, val=$pad_val" begin
-                        try
-                            # SimpleITK reference (padding is interpolation-independent)
-                            sitk_padded = sitk_pad(sitk_image, pad_beg, pad_end, pad_val)
+                        # SimpleITK reference (padding is interpolation-independent)
+                        sitk_padded = sitk_pad(sitk_image, pad_beg, pad_end, pad_val)
 
-                            # Save reference output
-                            output_file = joinpath(output_dir, "padded_$(interp_name)_$(pad_beg)_$(pad_end)_$(pad_val)_sitk.nii.gz")
-                            sitk.WriteImage(sitk_padded, output_file)
+                        # Save reference output
+                        output_file = joinpath(output_dir, "padded_$(interp_name)_$(pad_beg)_$(pad_end)_$(pad_val)_sitk.nii.gz")
+                        sitk.WriteImage(sitk_padded, output_file)
 
-                            # MedImages implementation
-                            # Julia dim1->X, dim2->Y, dim3->Z, so same order as SimpleITK (x,y,z)
-                            # No need to reverse the coordinates
-                            mi_padded = MedImages.pad_mi(med_im, pad_beg, pad_end, pad_val, interp)
+                        # MedImages implementation
+                        # Julia dim1->X, dim2->Y, dim3->Z, so same order as SimpleITK (x,y,z)
+                        # No need to reverse the coordinates
+                        mi_padded = MedImages.pad_mi(med_im, pad_beg, pad_end, pad_val, interp)
 
-                            # Save MedImages output
-                            mi_output_file = joinpath(output_dir, "padded_$(interp_name)_$(pad_beg)_$(pad_end)_$(pad_val)_mi.nii.gz")
-                            create_nii_from_medimage_for_test(mi_padded, mi_output_file)
+                        # Save MedImages output
+                        mi_output_file = joinpath(output_dir, "padded_$(interp_name)_$(pad_beg)_$(pad_end)_$(pad_val)_mi.nii.gz")
+                        create_nii_from_medimage_for_test(mi_padded, mi_output_file)
 
-                            # Compare results
-                            test_object_equality(mi_padded, sitk_padded)
+                        # Compare results
+                        test_object_equality(mi_padded, sitk_padded; voxel_exact=true)
 
-                            @test true
-                        catch e
-                            @test_broken false
-                            @info "Error in pad test (interp=$interp_name, beg=$pad_beg, end=$pad_end, val=$pad_val): $e"
-                        end
+                        @test true
                     end
                 end
             end

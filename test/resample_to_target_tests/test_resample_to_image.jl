@@ -42,43 +42,38 @@ end
 
             @testset "Interpolator: $interp_name" begin
                 @testset "Resample moving to fixed image space" begin
-                    try
-                        # Load images using SimpleITK for reference
-                        im_fixed_sitk = sitk.ReadImage(TEST_NIFTI_FILE)
-                        im_moving_sitk = sitk.ReadImage(TEST_SYNTHETIC_FILE)
+                    # Load images using SimpleITK for reference
+                    im_fixed_sitk = sitk.ReadImage(TEST_NIFTI_FILE)
+                    im_moving_sitk = sitk.ReadImage(TEST_SYNTHETIC_FILE)
 
-                        # SimpleITK implementation
-                        im_resampled_sitk = sitk.Resample(im_moving_sitk, im_fixed_sitk,
-                                                          sitk.Transform(), sitk_interp,
-                                                          0.0, im_moving_sitk.GetPixelIDValue())
+                    # SimpleITK implementation
+                    im_resampled_sitk = sitk.Resample(im_moving_sitk, im_fixed_sitk,
+                                                      sitk.Transform(), sitk_interp,
+                                                      0.0, im_moving_sitk.GetPixelIDValue())
 
-                        # Save reference output
-                        output_file = joinpath(output_dir, "resampled_$(interp_name)_sitk.nii.gz")
-                        sitk.WriteImage(im_resampled_sitk, output_file)
+                    # Save reference output
+                    output_file = joinpath(output_dir, "resampled_$(interp_name)_sitk.nii.gz")
+                    sitk.WriteImage(im_resampled_sitk, output_file)
 
-                        # Load images using MedImages
-                        im_fixed = MedImages.load_image(TEST_NIFTI_FILE, "CT")
-                        im_moving = MedImages.load_image(TEST_SYNTHETIC_FILE, "CT")
+                    # Load images using MedImages
+                    im_fixed = MedImages.load_image(TEST_NIFTI_FILE, "CT")
+                    im_moving = MedImages.load_image(TEST_SYNTHETIC_FILE, "CT")
 
-                        # MedImages implementation
-                        resampled_julia = MedImages.resample_to_image(im_fixed, im_moving,
-                                                                       interp, 0.0)
+                    # MedImages implementation
+                    resampled_julia = MedImages.resample_to_image(im_fixed, im_moving,
+                                                                   interp, 0.0)
 
-                        # Save MedImages output
-                        mi_output_file = joinpath(output_dir, "resampled_$(interp_name)_mi.nii.gz")
-                        create_nii_from_medimage_for_test(resampled_julia, mi_output_file)
+                    # Save MedImages output
+                    mi_output_file = joinpath(output_dir, "resampled_$(interp_name)_mi.nii.gz")
+                    create_nii_from_medimage_for_test(resampled_julia, mi_output_file)
 
-                        # Compare the results
-                        # Note: Resampling algorithms differ between MedImages and SimpleITK,
-                        # producing different voxel values. We verify metadata matches.
-                        test_object_equality(resampled_julia, im_resampled_sitk;
-                            allow_dimension_mismatch=true, skip_voxel_comparison=true)
+                    # Compare the results
+                    # Note: Resampling algorithms differ between MedImages and SimpleITK,
+                    # producing different voxel values. We verify metadata matches.
+                    test_object_equality(resampled_julia, im_resampled_sitk;
+                        allow_dimension_mismatch=true, skip_voxel_comparison=true)
 
-                        @test true
-                    catch e
-                        @test_broken false
-                        @info "Error in resample_to_image test (interp=$interp_name): $e"
-                    end
+                    @test true
                 end
             end
         end

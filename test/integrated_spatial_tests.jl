@@ -3,6 +3,7 @@
 
 using Test
 using LinearAlgebra
+using Statistics
 using PyCall
 using MedImages
 
@@ -27,7 +28,8 @@ function get_sitk_interpolator(interp)
 end
 
 # SimpleITK reference implementation for resampling
-function sitk_resample(path_nifti, targetSpac, sitk_interp)
+# default_value is what SimpleITK writes into output voxels outside the source image.
+function sitk_resample(path_nifti, targetSpac, sitk_interp, default_value=0.0)
     sitk = pyimport("SimpleITK")
     image = sitk.ReadImage(path_nifti)
     origSize = image.GetSize()
@@ -43,7 +45,7 @@ function sitk_resample(path_nifti, targetSpac, sitk_interp)
     resample.SetOutputDirection(image.GetDirection())
     resample.SetOutputOrigin(image.GetOrigin())
     resample.SetTransform(sitk.Transform())
-    resample.SetDefaultPixelValue(0.0)
+    resample.SetDefaultPixelValue(default_value)
     resample.SetInterpolator(sitk_interp)
     py_size = PyObject((Int(new_size[1]), Int(new_size[2]), Int(new_size[3])))
     resample.SetSize(py_size)
@@ -68,6 +70,7 @@ end
     end
 
     med_im = load_test_image()
+    corner_fill = Float64(median(MedImages.Utils.extract_corners(med_im.voxel_data)))
 
     @testset "resample_to_spacing Tests" begin
         with_temp_output_dir("spatial_integrated", "resample_spacing") do output_dir
@@ -82,9 +85,10 @@ end
                             med_im_resampled = MedImages.resample_to_spacing(med_im, spac, interp)
                             @test isapprox(collect(med_im_resampled.spacing), collect(spac); atol=0.01)
                             
-                            # SimpleITK comparison
-                            sitk_image = sitk_resample(TEST_NIFTI_FILE, spac, sitk_interp)
-                            test_object_equality(med_im_resampled, sitk_image; allow_dimension_mismatch=true, origin_atol=20.0)
+                            # SimpleITK comparison, with the fill value MedImages uses
+                            # by default (median of the 8 corner voxels)
+                            sitk_image = sitk_resample(TEST_NIFTI_FILE, spac, sitk_interp, corner_fill)
+                            test_resample_against_sitk(med_im, med_im_resampled, sitk_image, interp)
                         end
                     end
                 end
@@ -103,7 +107,7 @@ end
                     
                     # SimpleITK comparison
                     sitk_image = change_image_orientation_sitk(TEST_NIFTI_FILE, orientation_str)
-                    test_object_equality(med_im_oriented, sitk_image)
+                    test_object_equality(med_im_oriented, sitk_image; voxel_exact=true)
                     
                     @test prod(size(med_im_oriented.voxel_data)) == prod(size(med_im.voxel_data))
                 end

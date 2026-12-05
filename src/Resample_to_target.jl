@@ -25,6 +25,38 @@ function scale(itp::AbstractInterpolation{T,N,IT}, ranges::Vararg{AbstractRange,
 end
 
 
+# Affine matrix (4x4x1, Float32) that maps a 1-based voxel index of `im_fixed`
+# to the 1-based voxel index of `im_moving` at the same physical point.
+# It depends on spatial metadata only, so it is not differentiated: the matrix is
+# filled in place, which Zygote cannot trace.
+function fixed_to_moving_index_matrix(im_fixed::MedImage, im_moving::MedImage)
+    # Calculate the affine transform from Fixed Index (I_f) -> Moving Index (I_m)
+    # Physical = Origin + Direction * diag(Spacing) * (Index - 1)
+    Df = Float64.(reshape(collect(im_fixed.direction), 3, 3))
+    Dm = Float64.(reshape(collect(im_moving.direction), 3, 3))
+    
+    Sf = Diagonal(Float64.(collect(im_fixed.spacing)))
+    Sm = Diagonal(Float64.(collect(im_moving.spacing)))
+    
+    Of = Float64.(collect(im_fixed.origin))
+    Om = Float64.(collect(im_moving.origin))
+
+    # M_rot_scale = inv(Dm * Sm) * (Df * Sf)
+    M_rot_scale = inv(Dm * Sm) * (Df * Sf)
+    
+    # M_trans = inv(Dm * Sm) * (Of - Om)
+    M_trans = inv(Dm * Sm) * (Of - Om)
+
+    # I_m = M_rot_scale * I_f - M_rot_scale * 1 + M_trans + 1
+    # Build 4x4 matrix mapping 1-based I_f -> 1-based I_m
+    M = zeros(Float32, 4, 4, 1)
+    M[1:3, 1:3, 1] .= Float32.(M_rot_scale)
+    M[1:3, 4, 1] .= Float32.(M_trans .- M_rot_scale * [1.0, 1.0, 1.0] .+ [1.0, 1.0, 1.0])
+    M[4, 4, 1] = 1.0f0
+    return M
+end
+ChainRulesCore.@non_differentiable fixed_to_moving_index_matrix(::Any, ::Any)
+
 """
     resample_to_image(im_fixed::MedImage, im_moving::MedImage, interpolator_enum::Interpolator_enum, value_to_extrapolate=Nothing)::MedImage
 
@@ -54,29 +86,8 @@ function resample_to_image(im_fixed::MedImage, im_moving::MedImage, interpolator
     end
 
 
-    # Calculate the affine transform from Fixed Index (I_f) -> Moving Index (I_m)
-    # Physical = Origin + Direction * diag(Spacing) * (Index - 1)
-    Df = Float64.(reshape(collect(im_fixed.direction), 3, 3))
-    Dm = Float64.(reshape(collect(im_moving.direction), 3, 3))
-    
-    Sf = Diagonal(Float64.(collect(im_fixed.spacing)))
-    Sm = Diagonal(Float64.(collect(im_moving.spacing)))
-    
-    Of = Float64.(collect(im_fixed.origin))
-    Om = Float64.(collect(im_moving.origin))
-
-    # M_rot_scale = inv(Dm * Sm) * (Df * Sf)
-    M_rot_scale = inv(Dm * Sm) * (Df * Sf)
-    
-    # M_trans = inv(Dm * Sm) * (Of - Om)
-    M_trans = inv(Dm * Sm) * (Of - Om)
-
-    # I_m = M_rot_scale * I_f - M_rot_scale * 1 + M_trans + 1
-    # Build 4x4 matrix mapping 1-based I_f -> 1-based I_m
-    M = zeros(Float32, 4, 4, 1)
-    M[1:3, 1:3, 1] .= Float32.(M_rot_scale)
-    M[1:3, 4, 1] .= Float32.(M_trans .- M_rot_scale * [1.0, 1.0, 1.0] .+ [1.0, 1.0, 1.0])
-    M[4, 4, 1] = 1.0f0
+    # Affine transform from Fixed Index (I_f) -> Moving Index (I_m)
+    M = fixed_to_moving_index_matrix(im_fixed, im_moving)
 
     new_size = size(im_fixed.voxel_data)
     
@@ -183,7 +194,8 @@ to keep the same physical extent (field of view).
 - `im::MedImage`: The input image to resample.
 - `new_spacing`: Target spacing in millimeters (Tuple of 3 Float64).
 - `interpolator_enum`: Method used for interpolation (e.g., `Linear_en`).
-- `value_to_extrapolate`: Value for points outside the source image.
+- `value_to_extrapolate`: Value for points outside the source image. If `Nothing` (the default),
+  the median of the 8 corner voxels of `im` is used, as in `resample_to_image`.
 
 # Returns
 - `MedImage`: A new resampled image.
@@ -203,17 +215,20 @@ function resample_to_spacing(im::MedImage, new_spacing::Tuple{Float64,Float64,Fl
     
     # Calculate new spatial size
     new_spatial_size = Tuple{Int,Int,Int}(ceil.((spatial_old_size .* old_spacing) ./ new_spacing))
-    
+
+    # `Nothing` (or `nothing`) selects the default, the median of the corner voxels
+    extrapolate_value = (value_to_extrapolate === Nothing || value_to_extrapolate === nothing) ? nothing : value_to_extrapolate
+
     if is_4d
         num_channels = size(old_voxel_data, 4)
         # Allocate new 4D array
         new_voxel_data = similar(old_voxel_data, new_spatial_size..., num_channels)
         for c in 1:num_channels
             channel_data = selectdim(old_voxel_data, 4, c)
-            new_voxel_data[:, :, :, c] .= Utils.resample_kernel_launch(channel_data, old_spacing, new_spacing, new_spatial_size, interpolator_enum)
+            new_voxel_data[:, :, :, c] .= Utils.resample_kernel_launch(channel_data, old_spacing, new_spacing, new_spatial_size, interpolator_enum, extrapolate_value)
         end
     else
-        new_voxel_data = Utils.resample_kernel_launch(old_voxel_data, old_spacing, new_spacing, new_spatial_size, interpolator_enum)
+        new_voxel_data = Utils.resample_kernel_launch(old_voxel_data, old_spacing, new_spacing, new_spatial_size, interpolator_enum, extrapolate_value)
     end
 
     return Load_and_save.update_voxel_and_spatial_data(im, new_voxel_data, im.origin, new_spacing, im.direction)

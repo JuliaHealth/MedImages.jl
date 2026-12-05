@@ -3,6 +3,7 @@
 
 using Test
 using LinearAlgebra
+using Statistics
 using PyCall
 using MedImages
 
@@ -27,7 +28,8 @@ function get_sitk_interpolator(interp)
 end
 
 # SimpleITK reference implementation
-function sitk_resample(path_nifti, targetSpac, sitk_interp)
+# default_value is what SimpleITK writes into output voxels outside the source image.
+function sitk_resample(path_nifti, targetSpac, sitk_interp, default_value=0.0)
     sitk = pyimport("SimpleITK")
     image = sitk.ReadImage(path_nifti)
     origSize = image.GetSize()
@@ -43,7 +45,7 @@ function sitk_resample(path_nifti, targetSpac, sitk_interp)
     resample.SetOutputDirection(image.GetDirection())
     resample.SetOutputOrigin(image.GetOrigin())
     resample.SetTransform(sitk.Transform())
-    resample.SetDefaultPixelValue(0.0)
+    resample.SetDefaultPixelValue(default_value)
     resample.SetInterpolator(sitk_interp)
     py_size = PyObject((Int(new_size[1]), Int(new_size[2]), Int(new_size[3])))
     resample.SetSize(py_size)
@@ -61,6 +63,15 @@ end
     with_temp_output_dir("spatial_metadata_change", "resample_to_spacing") do output_dir
         med_im = load_test_image()
 
+        # Output voxels outside the source image: resample_to_spacing fills them
+        # with the median of the 8 corner voxels of the source (-3024 on a CT
+        # with padding outside the reconstruction circle) unless the caller
+        # passes value_to_extrapolate. SimpleITK has no such default; it takes
+        # the value from SetDefaultPixelValue. Both cases are compared with the
+        # same fill value on both sides. test_resample_against_sitk documents
+        # what is compared for each interpolator.
+        corner_fill = Float64(median(MedImages.Utils.extract_corners(med_im.voxel_data)))
+
         for interp in INTERPOLATORS
             interp_name = INTERPOLATOR_NAMES[interp]
             sitk_interp = get_sitk_interpolator(interp)
@@ -68,34 +79,66 @@ end
             @testset "Interpolator: $interp_name" begin
                 for (index, spac) in enumerate(SPACING_TEST_VALUES)
                     @testset "spacing=$spac" begin
-                        try
-                            # SimpleITK reference
-                            sitk_image = sitk_resample(TEST_NIFTI_FILE, spac, sitk_interp)
+                        # SimpleITK reference
+                        sitk_image = sitk_resample(TEST_NIFTI_FILE, spac, sitk_interp, corner_fill)
 
-                            # Save reference output
-                            output_file = joinpath(output_dir, "resampled_$(interp_name)_$(index)_sitk.nii.gz")
-                            sitk.WriteImage(sitk_image, output_file)
+                        # Save reference output
+                        output_file = joinpath(output_dir, "resampled_$(interp_name)_$(index)_sitk.nii.gz")
+                        sitk.WriteImage(sitk_image, output_file)
 
-                            # MedImages implementation
-                            med_im_resampled = MedImages.resample_to_spacing(med_im, spac, interp)
+                        # MedImages implementation
+                        med_im_resampled = MedImages.resample_to_spacing(med_im, spac, interp)
 
-                            # Save MedImages output
-                            mi_output_file = joinpath(output_dir, "resampled_$(interp_name)_$(index)_mi.nii.gz")
-                            create_nii_from_medimage_for_test(med_im_resampled, mi_output_file)
+                        # Save MedImages output
+                        mi_output_file = joinpath(output_dir, "resampled_$(interp_name)_$(index)_mi.nii.gz")
+                        create_nii_from_medimage_for_test(med_im_resampled, mi_output_file)
 
-                            # Compare results
-                            # Note: MedImages and SimpleITK may have slight differences in
-                            # output dimensions due to different rounding in size calculations.
-                            test_object_equality(med_im_resampled, sitk_image; allow_dimension_mismatch=true, origin_atol=20.0)
+                        # Compare results
+                        test_resample_against_sitk(med_im, med_im_resampled, sitk_image, interp)
+                    end
 
-                            @test true
-                        catch e
-                            @test_broken false
-                            @info "Error in resample test (interp=$interp_name, spacing=$spac): $e"
-                        end
+                    @testset "spacing=$spac, value_to_extrapolate=0.0" begin
+                        sitk_image = sitk_resample(TEST_NIFTI_FILE, spac, sitk_interp, 0.0)
+                        med_im_resampled = MedImages.resample_to_spacing(med_im, spac, interp, 0.0)
+                        test_resample_against_sitk(med_im, med_im_resampled, sitk_image, interp)
                     end
                 end
             end
+        end
+    end
+end
+
+@testset "resample_to_spacing Fill Value" begin
+    if !isfile(TEST_NIFTI_FILE)
+        @test_skip "Test file not found: $TEST_NIFTI_FILE"
+        return
+    end
+
+    med_im = load_test_image()
+    corner_fill = median(MedImages.Utils.extract_corners(med_im.voxel_data))
+    old_size = size(med_im.voxel_data)
+
+    for interp in (MedImages.Nearest_neighbour_en, MedImages.Linear_en)
+        @testset "$(INTERPOLATOR_NAMES[interp])" begin
+            # A spacing that is not a divisor of the image extent: the output
+            # grid is rounded up, so its last layer along each axis lies beyond
+            # the last source voxel.
+            spac = Tuple(0.7 .* med_im.spacing)
+            by_default = MedImages.resample_to_spacing(med_im, spac, interp)
+            with_value = MedImages.resample_to_spacing(med_im, spac, interp, 123.0)
+            new_size = size(by_default.voxel_data)
+            @test size(with_value.voxel_data) == new_size
+
+            # The trilinear kernel fills every voxel past the last source voxel
+            # centre. The nearest-neighbour kernel rounds to the last voxel for
+            # up to half a voxel past it and fills beyond that.
+            inside, band, beyond = resample_grid_regions(old_size, med_im.spacing, new_size, spac)
+            outside = interp == MedImages.Nearest_neighbour_en ? beyond : (band .| beyond)
+            @test any(outside)
+            @test all(==(123.0f0), with_value.voxel_data[outside])
+            @test all(==(Float32(corner_fill)), by_default.voxel_data[outside])
+            # The fill value changes nothing inside the source image
+            @test with_value.voxel_data[.!outside] == by_default.voxel_data[.!outside]
         end
     end
 end
