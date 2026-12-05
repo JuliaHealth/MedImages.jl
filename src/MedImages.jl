@@ -22,6 +22,7 @@ export Rodrigues_rotation_matrix, create_affine_matrix, compose_affine_matrices,
 export string_to_orientation_enum, orientation_enum_to_string
 export z_score_normalize, min_max_normalize, apply_dicom_rescale, histogram_match, nyul_train, nyul_transform
 export create_batched_medimage, unbatch_medimage
+export to_backend, device_enum, is_gpu_array
 
 # Export enums and types
 export MedImage, BatchedMedImage, Image_type, Image_subtype, current_device_enum
