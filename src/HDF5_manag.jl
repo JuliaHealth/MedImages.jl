@@ -24,41 +24,74 @@ for attribute compatibility.
 # Notes
 - HDF5 is recommended for its speed and efficient handling of large multidimensional arrays.
 """
-function save_med_image(f::HDF5.File, group_name::String, image::MedImage)
+function save_med_image(f::HDF5.File, group_name::String, dataset_name::String, image::MedImage; compress::Int=0)
     if group_name in keys(f)
         g = f[group_name]
     else
         g = create_group(f, group_name)
     end
 
-    # Generate a unique dataset name to avoid collisions when saving the same image multiple times
-    dataset_name = string(UUIDs.uuid4())
+    if dataset_name in keys(g)
+        delete_object(g, dataset_name)
+    end
 
     # Ensure voxel_data is a standard Array for HDF5 compatibility
     voxel_data_arr = collect(image.voxel_data)
-    dset = create_dataset(g, dataset_name, voxel_data_arr)
-    dset = g[dataset_name]
-    write(dset, voxel_data_arr)
-    attributes(dset)["origin"] = collect(image.origin)
-    attributes(dset)["spacing"] = collect(image.spacing)
-    attributes(dset)["direction"] = collect(image.direction)
-    attributes(dset)["image_type"] = Int(image.image_type)
-    attributes(dset)["image_subtype"] = Int(image.image_subtype)
-    attributes(dset)["date_of_saving"] = string(image.date_of_saving)
-    attributes(dset)["acquistion_time"] = string(image.acquistion_time)
-    attributes(dset)["patient_id"] = image.patient_id
-    attributes(dset)["current_device"] = Int(image.current_device)
-    attributes(dset)["study_uid"] = image.study_uid
-    attributes(dset)["patient_uid"] = image.patient_uid
-    attributes(dset)["series_uid"] = image.series_uid
-    attributes(dset)["study_description"] = image.study_description
-    attributes(dset)["legacy_file_name"] = image.legacy_file_name
-    attributes(dset)["is_contrast_administered"] = image.is_contrast_administered
-    attributes(dset)["display_data"] = string(JSON.json(image.display_data))
-    attributes(dset)["clinical_data"] = string(JSON.json(image.clinical_data))
-    attributes(dset)["metadata"] = string(JSON.json(image.metadata))
+    if compress > 0 && ndims(voxel_data_arr) >= 1
+        sz = size(voxel_data_arr)
+        chunk_sz = ntuple(i -> min(64, sz[i]), ndims(voxel_data_arr))
+        dset = create_dataset(g, dataset_name, datatype(eltype(voxel_data_arr)), dataspace(sz), chunk=chunk_sz, deflate=compress)
+        write(dset, voxel_data_arr)
+    else
+        g[dataset_name] = voxel_data_arr
+        dset = g[dataset_name]
+    end
+    attrs = attributes(dset)
+    attrs["origin"] = collect(image.origin)
+    attrs["spacing"] = collect(image.spacing)
+    attrs["direction"] = collect(image.direction)
+    attrs["image_type"] = Int(image.image_type)
+    attrs["image_subtype"] = Int(image.image_subtype)
+    attrs["date_of_saving"] = string(image.date_of_saving)
+    attrs["acquistion_time"] = string(image.acquistion_time)
+    attrs["patient_id"] = image.patient_id
+    attrs["current_device"] = Int(image.current_device)
+    attrs["study_uid"] = image.study_uid
+    attrs["patient_uid"] = image.patient_uid
+    attrs["series_uid"] = image.series_uid
+    attrs["study_description"] = image.study_description
+    attrs["legacy_file_name"] = image.legacy_file_name
+    attrs["is_contrast_administered"] = image.is_contrast_administered
+    attrs["display_data"] = string(JSON.json(image.display_data))
+    attrs["clinical_data"] = string(JSON.json(image.clinical_data))
+    attrs["metadata"] = string(JSON.json(image.metadata))
 
     return dataset_name
+end
+
+function save_med_image(f::HDF5.File, group_name::String, image::MedImage; compress::Int=0)
+    dataset_name = string(UUIDs.uuid4())
+    return save_med_image(f, group_name, dataset_name, image; compress=compress)
+end
+
+"""
+    save_med_image(file_path::String, group_name::String, dataset_name::String, image::MedImage; compress::Int=0)
+
+Convenience method to save a `MedImage` directly to a file path.
+"""
+function save_med_image(file_path::String, group_name::String, dataset_name::String, image::MedImage; compress::Int=0)
+    mode = isfile(file_path) ? "r+" : "w"
+    h5open(file_path, mode) do f
+        save_med_image(f, group_name, dataset_name, image; compress=compress)
+    end
+    return dataset_name
+end
+
+function save_med_image(file_path::String, group_name::String, image::MedImage; compress::Int=0)
+    mode = isfile(file_path) ? "r+" : "w"
+    h5open(file_path, mode) do f
+        save_med_image(f, group_name, image; compress=compress)
+    end
 end
 
 """
@@ -72,7 +105,7 @@ into a standard `MedImage` struct.
 # Arguments
 - `f::HDF5.File`: Open HDF5 file handle.
 - `group_name::String`: Group name where the image is stored.
-- `dataset_name::String`: The unique dataset name (UUID).
+- `dataset_name::String`: The unique dataset name (UUID or named identifier).
 
 # Returns
 - `MedImage`: The reconstructed image object.
@@ -102,4 +135,15 @@ function load_med_image(f::HDF5.File, group_name::String, dataset_name::String)
     metadata = JSON.parse(read_attribute(dset, "metadata"))
 
     return MedImage(voxel_data=voxel_data, origin=ensure_tuple(origin), spacing=ensure_tuple(spacing), direction=ensure_tuple(direction), image_type=image_type, image_subtype=image_subtype, date_of_saving=date_of_saving, acquistion_time=acquistion_time, patient_id=patient_id, current_device=current_device, study_uid=study_uid, patient_uid=patient_uid, series_uid=series_uid, study_description=study_description, legacy_file_name=legacy_file_name, display_data=display_data, clinical_data=clinical_data, is_contrast_administered=is_contrast_administered, metadata=metadata)
+end
+
+"""
+    load_med_image(file_path::String, group_name::String, dataset_name::String)
+
+Convenience method to load a `MedImage` directly from a file path.
+"""
+function load_med_image(file_path::String, group_name::String, dataset_name::String)
+    h5open(file_path, "r") do f
+        load_med_image(f, group_name, dataset_name)
+    end
 end

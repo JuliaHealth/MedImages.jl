@@ -241,6 +241,9 @@ end
     # SciML Experiment Tests
     include("experiments/test_sciml_experiment.jl")
 
+    # Lesion Tracker Tests
+    include("experiments/test_lesion_tracker.jl")
+
 end # main testset
 
 # Summary output

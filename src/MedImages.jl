@@ -10,11 +10,13 @@ export Spatial_metadata_change
 export Utils
 export SUV_calc
 export Normalization
+export LesionTracker
 
 # Export key functions that tests need
 export load_image, load_mrb, update_voxel_data, update_voxel_and_spatial_data, create_nii_from_medimage
 export calculate_suv_factor, calculate_suv_statistics
 export save_med_image, load_med_image
+export track_lesions_over_time
 export resample_to_spacing, change_orientation
 export resample_to_image, rotate_mi, crop_mi, pad_mi, translate_mi, scale_mi, pad_or_crop_mi
 export one_hot_encode, calculate_barycenter, calculate_max_radius, extract_points_from_mask
@@ -46,6 +48,7 @@ include("Brute_force_orientation.jl")
 include("HDF5_manag.jl")
 include("SUV.jl")
 include("Normalization.jl")
+include("LesionTracker.jl")
 
 # Re-export functions from submodules
 using .Utils
@@ -65,6 +68,7 @@ using .Resample_to_target: resample_to_image, resample_to_spacing
 using .Basic_transformations: rotate_mi, crop_mi, pad_mi, translate_mi, scale_mi, pad_or_crop_mi
 using .Basic_transformations: Rodrigues_rotation_matrix, create_affine_matrix, compose_affine_matrices, affine_transform_mi
 using .Normalization: z_score_normalize, min_max_normalize, apply_dicom_rescale, histogram_match, nyul_train, nyul_transform
+using .LesionTracker: track_lesions_over_time
 
 # Make HDF5 functions available (they're not in a module)
 export save_med_image, load_med_image

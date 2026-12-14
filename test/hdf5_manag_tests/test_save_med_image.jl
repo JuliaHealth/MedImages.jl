@@ -108,11 +108,42 @@ using .TestConfig
             dset = f["test"][uid]
 
             # Check for key attributes
-            @test haskey(attributes(dset), "origin")
-            @test haskey(attributes(dset), "spacing")
-            @test haskey(attributes(dset), "direction")
+            @test haskey(HDF5.attributes(dset), "origin")
+            @test haskey(HDF5.attributes(dset), "spacing")
+            @test haskey(HDF5.attributes(dset), "direction")
 
             close(f)
+        end
+
+        @testset "Named dataset, overwrite, compression, and path overloads" begin
+            h5_path = joinpath(output_dir, "test_named_compress.h5")
+
+            # Named dataset + compression on file handle
+            f = h5open(h5_path, "w")
+            name1 = MedImages.save_med_image(f, "named_grp", "scan_01", med_im; compress=4)
+            @test name1 == "scan_01"
+            # Overwrite existing named dataset
+            modified_im = MedImages.update_voxel_data(med_im, med_im.voxel_data .+ 1)
+            name2 = MedImages.save_med_image(f, "named_grp", "scan_01", modified_im; compress=4)
+            @test name2 == "scan_01"
+            close(f)
+
+            loaded_mod = MedImages.load_med_image(h5_path, "named_grp", "scan_01")
+            @test loaded_mod.voxel_data == modified_im.voxel_data
+            @test loaded_mod.origin == med_im.origin
+            @test loaded_mod.spacing == med_im.spacing
+
+            # File-path convenience overloads (named and UUID)
+            path_h5 = joinpath(output_dir, "test_path_overload.h5")
+            @test MedImages.save_med_image(path_h5, "g1", "ds1", med_im; compress=4) == "ds1"
+            uid_path = MedImages.save_med_image(path_h5, "g1", med_im)
+            @test !isempty(uid_path)
+
+            loaded_ds1 = MedImages.load_med_image(path_h5, "g1", "ds1")
+            loaded_uid = MedImages.load_med_image(path_h5, "g1", uid_path)
+            @test loaded_ds1.voxel_data == med_im.voxel_data
+            @test loaded_uid.voxel_data == med_im.voxel_data
+            @test loaded_ds1.direction == med_im.direction
         end
     end
 end

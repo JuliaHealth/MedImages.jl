@@ -81,3 +81,19 @@ test_data/affine_comparisons/*.nii.gz
 test_data/affine_comparisons/*.png
 *.nii
 *.nii.gz
+
+# Filter out large medical imaging files, local depot, and manuscript build artifacts
+*.dcm
+*.DCM
+*.dicom
+*.nrrd
+*.mha
+*.mhd
+*.vti
+*.vtk
+.julia_depot/
+article/curr_art/
+*.aux
+*.bbl
+*.blg
+*.spl
