@@ -65,7 +65,8 @@ end
                         # Compare results
                         test_object_equality(mi_padded, sitk_padded; voxel_exact=true)
 
-                        @test true
+                        # pad_mi grows the grid by pad_beg on one side and pad_end on the other
+                        @test size(mi_padded.voxel_data) == size(med_im.voxel_data) .+ pad_beg .+ pad_end
                     end
                 end
             end
