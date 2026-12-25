@@ -73,7 +73,8 @@ end
                                 @test isapprox(mi_origin[axis] - orig_origin[axis], expected_shift; atol=0.1)
                             end
 
-                            @test true
+                            # translate_mi moves the origin only, the voxels are untouched
+                            @test medIm_translated.voxel_data == med_im.voxel_data
                         end
                     end
                 end
