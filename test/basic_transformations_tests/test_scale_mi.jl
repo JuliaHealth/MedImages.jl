@@ -72,7 +72,9 @@ end
                         # We allow dimension mismatch since this is intentional behavior.
                         test_object_equality(medIm_scaled, sitk_scaled; allow_dimension_mismatch=true, origin_atol=20.0)
 
-                        @test true
+                        # scale_mi resizes the grid by the zoom factor, which is the
+                        # dimension difference the comparison above allows
+                        @test size(medIm_scaled.voxel_data) == round.(Int, size(med_im.voxel_data) .* zoom)
                     end
                 end
             end
