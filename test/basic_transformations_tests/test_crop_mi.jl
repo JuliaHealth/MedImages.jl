@@ -61,7 +61,8 @@ end
                         # Compare results
                         test_object_equality(medIm_cropped, cropped_sitk; voxel_exact=true)
 
-                        @test true
+                        # crop_mi returns exactly the region that was asked for
+                        @test size(medIm_cropped.voxel_data) == crop_size
                     end
                 end
             end
