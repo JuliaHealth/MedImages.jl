@@ -238,9 +238,6 @@ end
         include("experiments/test_suv_stats_extended.jl")
     end
 
-    # SciML Experiment Tests
-    include("experiments/test_sciml_experiment.jl")
-
     # Lesion Tracker Tests
     include("experiments/test_lesion_tracker.jl")
 

@@ -60,7 +60,9 @@ end
                 # Compare results
                 test_object_equality(med_im_oriented, sitk_image; voxel_exact=true)
 
-                @test true
+                # change_orientation permutes the axes, it never resizes the volume
+                @test sort(collect(size(med_im_oriented.voxel_data))) ==
+                      sort(collect(size(med_im.voxel_data)))
             end
         end
     end

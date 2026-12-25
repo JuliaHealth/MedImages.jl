@@ -73,7 +73,8 @@ end
                     test_object_equality(resampled_julia, im_resampled_sitk;
                         allow_dimension_mismatch=true, skip_voxel_comparison=true)
 
-                    @test true
+                    # resample_to_image writes the moving image onto the fixed image's grid
+                    @test size(resampled_julia.voxel_data) == size(im_fixed.voxel_data)
                 end
             end
         end

@@ -44,16 +44,11 @@ using .TestConfig
         end
 
         @testset "Empty cases handled" begin
-            # Empty vector
-            try
-                v = Float64[]
-                result = MedImages.Utils.ensure_tuple(v)
-                @test result isa Tuple
-                @test length(result) == 0
-            catch e
-                # Empty might not be supported - that's ok
-                @test true
-            end
+            # The tuple of an empty vector is the empty tuple
+            @test MedImages.Utils.ensure_tuple(Float64[]) === ()
+
+            # Input that is neither a tuple nor an array is rejected
+            @test_throws ErrorException MedImages.Utils.ensure_tuple(1.0)
         end
 
         @testset "Type preservation" begin

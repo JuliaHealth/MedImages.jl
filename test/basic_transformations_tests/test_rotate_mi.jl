@@ -125,7 +125,8 @@ end
                             test_object_equality(med_im_rotated, rotated_sitk;
                                 allow_dimension_mismatch=false, skip_voxel_comparison=true, origin_atol=20.0)
 
-                            @test true
+                            # rotate_mi resamples onto the input grid, so the grid itself is unchanged
+                            @test size(med_im_rotated.voxel_data) == size(med_im.voxel_data)
                         end
                     end
                 end
