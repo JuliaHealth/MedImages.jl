@@ -154,8 +154,9 @@ function test_object_equality(med_im::MedImages.MedImage_data_struct.MedImage, s
 
     @testset "Voxel Data Comparison" begin
         if skip_voxel_comparison
-            # Voxel comparison skipped due to fundamental implementation differences
-            @test true
+            # Voxel comparison skipped due to fundamental implementation differences.
+            # Report the skip instead of passing an assertion that checks nothing.
+            @test_skip "voxel comparison skipped for this comparison"
         else
             arr = sitk.GetArrayFromImage(sitk_image)
             vox = permutedims(med_im.voxel_data, (3, 2, 1))
